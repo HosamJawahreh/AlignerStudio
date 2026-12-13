@@ -1,0 +1,140 @@
+/**
+ * Aligner Studio — Design System + V1.1 CAD Visual Foundation tokens.
+ * Presentation only. Do not encode clinical meaning here.
+ *
+ * Product truth vocabulary (doctor-facing):
+ *   Verified / Computed / Requires Review / Not Available
+ *
+ * V1.1 note: chrome tokens define shell density. 3D enamel/gingiva materials
+ * are intentionally free to redesign in UX-2 and are not frozen here.
+ */
+
+:root {
+  /* ——— Color: dark premium CAD surfaces ——— */
+  --as-bg-base: #070a0e;
+  --as-workspace: #0b0f14;
+  --as-surface-elevated: #151a21;
+  --as-bg-panel: #0f151c;
+  --as-bg-panel-raised: #182029;
+  --as-bg-panel-soft: #0c1218;
+  --as-bg-viewport: #1a242c;
+  --as-bg-header: #0a0f15;
+  --as-bg-shell: #080c11;
+  --as-bg-rail: #0c1117;
+  --as-bg-timeline: #0c1118;
+
+  --as-border: #2a3844;
+  --as-border-soft: #1c2832;
+  --as-border-strong: #3a4d5c;
+  --as-border-focus: rgba(181, 154, 103, 0.65);
+  --as-border-selected: rgba(242, 208, 130, 0.55);
+
+  --as-text-primary: #f2f5f8;
+  --as-text-secondary: #9aabba;
+  --as-text-muted: #677888;
+  --as-text-inverse: #0a0e12;
+  --as-text-disabled: #4a5560;
+
+  --as-accent-cyan: #c4a86e;
+  --as-accent-blue: #5b8ff7;
+  --as-accent-gold: #d4ae5c;
+  --as-accent-soft: rgba(196, 168, 110, 0.14);
+  --as-accent-hover: rgba(196, 168, 110, 0.22);
+
+  --as-danger: #ec7667;
+  --as-success: #5bc28c;
+  --as-warning: #d9ab50;
+  --as-info: #6aa6e8;
+
+  --as-fixture-bg: #2c2312;
+  --as-fixture-border: #876724;
+
+  /* Clinical presentation colors (UI chrome; 3D profiles stay in materialProfiles / UX-2) */
+  --as-color-selected-tooth: #f2d082;
+  --as-color-target-tooth: #f5eee0;
+  --as-color-current-tooth: #ebe0c8;
+  --as-color-upper-arch: #ebe0c8;
+  --as-color-lower-arch: #ddd0b6;
+  --as-color-gingiva: #b87578;
+  --as-color-collision: #e05d55;
+  --as-color-contact: #d7a94f;
+  --as-color-hover-tooth: #e8d4a8;
+
+  /* ——— Typography ——— */
+  --as-font: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --as-font-display: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --as-font-mono: "IBM Plex Mono", "SFMono-Regular", ui-monospace, monospace;
+  --as-font-size-xs: 10px;
+  --as-font-size-sm: 11px;
+  --as-font-size-md: 13px;
+  --as-font-size-lg: 15px;
+  --as-font-size-xl: 17px;
+  --as-font-weight-regular: 400;
+  --as-font-weight-medium: 500;
+  --as-font-weight-bold: 700;
+  --as-letter-tight: 0.01em;
+  --as-letter-wide: 0.06em;
+  --as-line-tight: 1.25;
+  --as-line-body: 1.45;
+
+  /* ——— Spacing / density ——— */
+  --as-space-1: 4px;
+  --as-space-2: 8px;
+  --as-space-3: 12px;
+  --as-space-4: 16px;
+  --as-space-5: 20px;
+  --as-space-6: 24px;
+  --as-density-panel-pad: 8px;
+  --as-density-rail-pad: 6px;
+  --as-density-row-gap: 6px;
+
+  /* ——— Borders / radius ——— */
+  --as-radius-sm: 4px;
+  --as-radius: 6px;
+  --as-radius-lg: 8px;
+  --as-radius-pill: 999px;
+
+  /* ——— Elevation / panels ——— */
+  --as-shadow-panel: 0 8px 22px rgba(0, 0, 0, 0.32);
+  --as-shadow-viewport: inset 0 0 0 1px rgba(255, 255, 255, 0.03), 0 16px 48px rgba(0, 0, 0, 0.38);
+  --as-shadow-rail: 4px 0 18px rgba(0, 0, 0, 0.22);
+  --as-shadow-inspector: -4px 0 18px rgba(0, 0, 0, 0.22);
+
+  /* V1.1 shell metrics — viewport-dominant CAD */
+  --as-header-height: 48px;
+  --as-statusbar-height: 0px;
+  --as-tool-rail-collapsed: 56px;
+  --as-tool-rail-expanded: 200px;
+  --as-panel-width-tools: var(--as-tool-rail-expanded);
+  --as-panel-width-inspector: 300px;
+  --as-panel-width-inspector-collapsed: 88px;
+  --as-timeline-height: 64px;
+  --as-timeline-height-expanded: 96px;
+  --as-tool-hit: 36px;
+
+  /* ——— Interactive states ——— */
+  --as-state-hover-bg: rgba(255, 255, 255, 0.04);
+  --as-state-active-bg: rgba(196, 168, 110, 0.12);
+  --as-state-selected-bg: rgba(242, 208, 130, 0.14);
+  --as-state-disabled-opacity: 0.42;
+
+  /* ——— Status chips ——— */
+  --as-chip-bg: rgba(255, 255, 255, 0.04);
+  --as-chip-border: var(--as-border);
+  --as-chip-experimental-bg: rgba(217, 171, 80, 0.12);
+  --as-chip-experimental-border: rgba(217, 171, 80, 0.45);
+  --as-chip-warning-bg: rgba(217, 171, 80, 0.14);
+  --as-chip-danger-bg: rgba(236, 118, 103, 0.14);
+  --as-chip-success-bg: rgba(91, 194, 140, 0.12);
+  --as-chip-muted-bg: rgba(103, 120, 136, 0.16);
+
+  /* ——— Buttons ——— */
+  --as-button-height: 32px;
+  --as-button-padding-x: 12px;
+  --as-button-radius: var(--as-radius-sm);
+
+  /* ——— Motion ——— */
+  --as-motion-fast: 120ms;
+  --as-motion-ui: 160ms;
+  --as-motion-camera: 420ms;
+}

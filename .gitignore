@@ -1,0 +1,69 @@
+# Local patient data and generated case artifacts.
+/data/
+/services/api/data/
+/apps/web/data/
+/upperjaw.stl
+/lowerjaw.stl
+
+# Local research archives and model weights/checkpoints.
+/.research/
+*.onnx
+*.pt
+*.pth
+*.h5
+*.ckpt
+
+# Python environments, bytecode, and test/tool caches.
+.venv/
+**/.venv/
+venv/
+**/venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.tox/
+.nox/
+*.egg-info/
+.coverage
+.coverage.*
+htmlcov/
+
+# JavaScript dependencies, build output, and generated test reports.
+node_modules/
+**/node_modules/
+dist/
+build/
+coverage/
+.next/
+.turbo/
+.vite/
+playwright-report/
+test-results/
+
+# .NET build output.
+**/bin/
+**/obj/
+
+# Local environment files, credentials, and secrets.
+.env
+.env.*
+!.env.example
+.secrets/
+secrets/
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.jks
+*.token
+
+# Temporary files and local logs.
+*.log
+*.tmp
+*.temp
+*.swp
+*.bak
+.DS_Store

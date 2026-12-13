@@ -1,0 +1,66 @@
+.phase3-trigger {
+  position: absolute;
+  inset-inline-start: 1rem;
+  bottom: 1rem;
+  z-index: 5;
+}
+.phase3-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 290;
+  background: rgba(5, 11, 18, .72);
+}
+.phase3-dialog {
+  position: fixed;
+  inset: 4vh 0 auto;
+  z-index: 291;
+  margin-inline: auto;
+  width: min(760px, calc(100vw - 2rem));
+  max-height: 92vh;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 1.15rem;
+  border: 1px solid #405365;
+  border-radius: 10px;
+  background: #15212c;
+  color: #e8eff4;
+}
+.phase3-dialog header, .phase3-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.phase3-dialog h2 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+.phase3-dialog button, .phase3-dialog select {
+  background: #263b4c;
+  color: inherit;
+  border: 1px solid #536978;
+  border-radius: 4px;
+  padding: .35rem .62rem;
+}
+.phase3-dialog button[aria-pressed="true"] {
+  color: #fff;
+  background: #18566d;
+}
+.phase3-dialog button:disabled { opacity: .55; }
+.phase3-arch, .phase3-version, .phase3-legend { font-size: .85rem; }
+.phase3-mesh {
+  height: 33vh;
+  min-height: 180px;
+  margin-top: .6rem;
+  background: #121b24;
+}
+.phase3-mesh canvas { display: block; }
+.phase3-table { max-height: 23vh; overflow: auto; margin-bottom: .65rem; }
+.phase3-table table { width: 100%; border-collapse: collapse; font-size: .87rem; }
+.phase3-table th, .phase3-table td {
+  text-align: left;
+  padding: .3rem;
+  border-bottom: 1px solid #405365;
+}
+.phase3-table tr[data-changed="true"] { background: #1e3743; }

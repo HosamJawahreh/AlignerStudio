@@ -1,0 +1,697 @@
+/**
+ * V1.1 CAD shell — viewport-dominant layout.
+ * Presentation only. Does not alter clinical truth.
+ */
+
+html,
+body,
+#root {
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.v11-shell {
+  display: grid;
+  grid-template-rows: var(--as-header-height) minmax(0, 1fr);
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 70% 50% at 18% 0%, rgba(90, 160, 210, 0.07), transparent 55%),
+    radial-gradient(ellipse 50% 40% at 90% 100%, rgba(196, 168, 110, 0.06), transparent 52%),
+    var(--as-bg-shell);
+}
+
+.v11-topbar {
+  height: var(--as-header-height);
+  min-height: var(--as-header-height);
+  max-height: var(--as-header-height);
+  gap: var(--as-space-2);
+  padding: 0 var(--as-space-3);
+  border-bottom: 1px solid rgba(196, 168, 110, 0.18);
+  background: linear-gradient(180deg, #121a22 0%, #0a1016 100%);
+}
+
+.v11-workspace {
+  display: grid;
+  grid-template-columns:
+    var(--as-tool-rail-expanded)
+    minmax(0, 1fr)
+    var(--as-panel-width-inspector);
+  gap: var(--as-space-2);
+  min-height: 0;
+  max-height: 100%;
+  padding: var(--as-space-2);
+  overflow: hidden;
+  background: var(--as-workspace);
+}
+
+.v11-workspace.is-rail-collapsed {
+  grid-template-columns:
+    var(--as-tool-rail-collapsed)
+    minmax(0, 1fr)
+    var(--as-panel-width-inspector);
+}
+
+.v11-workspace.is-inspector-collapsed,
+.v11-workspace.is-inspector-minimized {
+  grid-template-columns:
+    var(--as-tool-rail-expanded)
+    minmax(0, 1fr)
+    var(--as-panel-width-inspector-collapsed);
+}
+
+.v11-workspace.is-rail-collapsed.is-inspector-collapsed,
+.v11-workspace.is-rail-collapsed.is-inspector-minimized {
+  grid-template-columns:
+    var(--as-tool-rail-collapsed)
+    minmax(0, 1fr)
+    var(--as-panel-width-inspector-collapsed);
+}
+
+/* Viewer settings */
+.v11-rail-settings {
+  margin-top: auto;
+  color: var(--as-accent-gold);
+}
+
+.cad-settings-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgba(3, 7, 10, 0.68);
+  backdrop-filter: blur(10px);
+}
+
+.cad-settings-modal {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 1101;
+  width: min(800px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  transform: translate(-50%, -50%);
+  overflow: hidden;
+  border: 1px solid rgba(210, 198, 176, 0.18);
+  border-radius: 16px;
+  background: #111820;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.48);
+}
+
+.cad-settings-head,
+.cad-settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 24px;
+}
+
+.cad-settings-head { border-bottom: 1px solid rgba(210, 198, 176, 0.12); }
+.cad-settings-head h2 { margin: 0; color: #f2eee4; font-size: 19px; }
+.cad-settings-head p { margin: 6px 0 0; color: #9aa7b5; font-size: 13px; }
+
+.cad-settings-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 24px 0;
+  border-bottom: 1px solid rgba(210, 198, 176, 0.12);
+}
+.cad-settings-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 10px 12px;
+  background: transparent;
+  color: #9aa7b5;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.cad-settings-tabs button.is-active {
+  border-bottom-color: #d9b96f;
+  color: #f2eee4;
+}
+
+.cad-settings-close {
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(210, 198, 176, 0.14);
+  border-radius: 8px;
+  background: rgba(255,255,255,0.03);
+  color: #cbd3dc;
+  cursor: pointer;
+}
+
+.cad-settings-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  max-height: calc(100vh - 200px);
+  overflow: auto;
+}
+
+.cad-settings-section { padding: 18px 24px 22px; }
+.cad-settings-section + .cad-settings-section { border-left: 1px solid rgba(210, 198, 176, 0.12); }
+.cad-settings-section h3 { margin: 0 0 10px; color: #d9b96f; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
+
+.cad-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 60px;
+  border-bottom: 1px solid rgba(210, 198, 176, 0.07);
+}
+
+.cad-settings-row span { display: grid; gap: 3px; }
+.cad-settings-row strong { color: #edf0f3; font-size: 13px; }
+.cad-settings-row small { color: #8f9baa; font-size: 11px; }
+.cad-settings-row select {
+  min-width: 148px;
+  height: 38px;
+  border: 1px solid rgba(210, 198, 176, 0.16);
+  border-radius: 7px;
+  background: #0b1117;
+  color: #e7ecf1;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.cad-settings-row input[type="number"] {
+  width: 148px;
+  height: 38px;
+  border: 1px solid rgba(210, 198, 176, 0.16);
+  border-radius: 7px;
+  background: #0b1117;
+  color: #e7ecf1;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.cad-settings-row output { color: #edf0f3; font-size: 12px; }
+.cad-settings-note { color: #9aa7b5; font-size: 12px; line-height: 1.5; }
+.cad-settings-action,
+.cad-settings-inline {
+  border: 1px solid rgba(217,185,111,0.32);
+  border-radius: 7px;
+  background: rgba(217,185,111,0.12);
+  color: #e9d39b;
+  padding: 9px 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.cad-settings-action { margin-top: 16px; }
+.cad-settings-action.secondary { background: transparent; }
+.cad-settings-action:disabled { opacity: 0.5; cursor: not-allowed; }
+.cad-settings-inline { white-space: nowrap; }
+.cad-settings-error { color: #ffb6ad; font-size: 12px; padding: 0 24px 12px; }
+.cad-settings-treatment { max-height: calc(100vh - 260px); overflow: auto; }
+.cad-settings-treatment .cad-settings-section + .cad-settings-section {
+  border-left: 0;
+  border-top: 1px solid rgba(210, 198, 176, 0.12);
+}
+.cad-settings-treatment[hidden],
+.cad-settings-body[hidden] { display: none; }
+.cad-settings-row input[type="checkbox"] { width: 38px; height: 20px; accent-color: #d9b96f; }
+
+.cad-settings-footer { border-top: 1px solid rgba(210, 198, 176, 0.12); }
+.cad-settings-reset,
+.cad-settings-done {
+  height: 38px;
+  border-radius: 8px;
+  padding: 0 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.cad-settings-reset { border: 0; background: transparent; color: #a9b4bf; }
+.cad-settings-done { border: 1px solid rgba(217,185,111,0.32); background: #d9b96f; color: #111820; font-weight: 700; }
+
+.cad-viewport-column.is-settings-grid,
+.cad-seg-viewport-host.is-settings-grid,
+.cad-shell-reset-viewport.is-settings-grid,
+.stage-viewer.is-settings-grid {
+  background-image:
+    linear-gradient(rgba(210,198,176,0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(210,198,176,0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.stage-viewer.is-settings-axes::after {
+  content: "Y";
+  position: absolute;
+  right: 58px;
+  bottom: 58px;
+  width: 26px;
+  height: 26px;
+  border-left: 1px solid #d9b96f;
+  border-bottom: 1px solid #72a5c8;
+  color: #d9b96f;
+  font-size: 8px;
+  pointer-events: none;
+}
+
+.cad-shell-settings {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: calc(100% - 16px);
+  min-height: 36px;
+  margin: 8px;
+  border: 1px solid rgba(210, 198, 176, 0.14);
+  border-radius: 8px;
+  background: rgba(210, 198, 176, 0.05);
+  color: #d9b96f;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+[data-viewer-background="charcoal"] { --cad-viewer-bg: #17191d; }
+[data-viewer-background="slate"] { --cad-viewer-bg: #24303d; }
+[data-viewer-background="light"] { --cad-viewer-bg: #dfe4e8; }
+[data-viewer-background="navy"] { --cad-viewer-bg: #0d1522; }
+
+.cad-viewport-column,
+.cad-seg-viewport-host,
+.cad-shell-reset-viewport {
+  background: var(--cad-viewer-bg, #12171d);
+}
+
+@media (max-width: 700px) {
+  .cad-settings-body { grid-template-columns: 1fr; }
+  .cad-settings-section + .cad-settings-section { border-left: 0; border-top: 1px solid rgba(210, 198, 176, 0.12); }
+}
+
+/* —— Tool rail —— */
+.v11-tool-rail {
+  display: grid;
+  grid-template-columns: var(--as-tool-rail-collapsed) minmax(0, 1fr);
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border-color: var(--as-border-soft);
+  background: linear-gradient(180deg, #101820 0%, var(--as-bg-rail) 55%);
+  box-shadow: var(--as-shadow-rail);
+}
+
+.v11-tool-rail.is-collapsed {
+  grid-template-columns: 1fr;
+}
+
+.v11-rail-icons {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding: var(--as-density-rail-pad);
+  border-right: 1px solid var(--as-border-soft);
+  overflow: auto;
+}
+
+.v11-tool-rail.is-collapsed .v11-rail-icons {
+  border-right: 0;
+}
+
+.v11-rail-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--as-tool-hit);
+  height: var(--as-tool-hit);
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--as-radius-sm);
+  background: transparent;
+  color: var(--as-text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--as-font-mono);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    background var(--as-motion-fast) ease,
+    color var(--as-motion-fast) ease,
+    border-color var(--as-motion-fast) ease;
+}
+
+.v11-rail-icon-button:hover,
+.v11-rail-icon-button:focus-visible {
+  background: var(--as-state-hover-bg);
+  border-color: var(--as-border);
+  color: var(--as-text-primary);
+  outline: none;
+}
+
+.v11-rail-icon-button.is-current {
+  background: var(--as-state-active-bg);
+  border-color: var(--as-border-selected);
+  color: var(--as-accent-gold);
+}
+
+.v11-rail-icon-button.is-locked {
+  opacity: var(--as-state-disabled-opacity);
+}
+
+.v11-rail-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-density-row-gap);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--as-density-panel-pad);
+  overflow: auto;
+}
+
+.v11-tool-rail.is-collapsed .v11-rail-body {
+  display: none;
+}
+
+.v11-rail-body .cad-panel-heading h2 {
+  font-size: var(--as-font-size-md);
+}
+
+.v11-rail-body .workflow-step-brief {
+  padding: var(--as-space-2);
+  border: 1px solid var(--as-border-soft);
+  border-radius: var(--as-radius-sm);
+  background: var(--as-bg-panel-soft);
+}
+
+.v11-rail-body .workflow-step-brief .workflow-orientation {
+  font-size: var(--as-font-size-sm);
+}
+
+/* —— Viewport dominance —— */
+.v11-workspace > .cad-viewport-column {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.v11-workspace.is-dental-cad-desk.is-doctor-mode .cad-viewport-frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.v11-workspace.is-dental-cad-desk.is-doctor-mode .cad-viewport-frame > .viewport-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.v11-workspace.is-dental-cad-desk.is-doctor-mode .v11-dental-map-surface {
+  flex: 0 0 auto;
+  order: 99;
+  z-index: 5;
+}
+
+.v11-workspace.is-dental-cad-desk.is-doctor-mode .segmentation-review-desk {
+  flex: 0 0 auto;
+  order: 0;
+}
+
+.v11-workspace .cad-viewport-frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  border-color: var(--as-border);
+  background:
+    radial-gradient(ellipse 80% 70% at 50% 40%, #24323c 0%, var(--as-bg-viewport) 70%);
+  box-shadow: var(--as-shadow-viewport);
+}
+
+.v11-workspace .cad-viewport-header h1 {
+  font-size: var(--as-font-size-lg);
+}
+
+.v11-workspace .cad-viewport-header .eyebrow {
+  letter-spacing: var(--as-letter-wide);
+}
+
+/* —— Inspector —— */
+.v11-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-density-row-gap);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--as-density-panel-pad);
+  overflow: hidden;
+  border-color: var(--as-border-soft);
+  background: linear-gradient(180deg, #111920 0%, var(--as-bg-panel) 50%);
+  box-shadow: var(--as-shadow-inspector);
+}
+
+.v11-workspace.is-inspector-collapsed .v11-inspector,
+.v11-workspace.is-inspector-minimized .v11-inspector {
+  padding: 4px;
+}
+
+.v11-workspace.is-inspector-collapsed .v11-inspector > :not(.adaptive-inspector):not([data-testid="v11-inspector-toggle"]),
+.v11-workspace.is-inspector-minimized .v11-inspector > :not(.adaptive-inspector):not([data-testid="v11-inspector-toggle"]) {
+  display: none;
+}
+
+.v11-inspector-toggle {
+  flex: 0 0 auto;
+  align-self: stretch;
+  min-height: var(--as-tool-hit);
+  border: 1px solid var(--as-border-soft);
+  border-radius: var(--as-radius-sm);
+  background: var(--as-state-hover-bg);
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.v11-inspector-toggle:hover,
+.v11-inspector-toggle:focus-visible {
+  color: var(--as-text-primary);
+  border-color: var(--as-border);
+  outline: none;
+}
+
+.v11-inspector-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* —— Timeline —— */
+.v11-timeline {
+  flex: 0 0 auto;
+  max-height: var(--as-timeline-height-expanded);
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--as-border-soft);
+  border-radius: var(--as-radius-sm);
+  background: var(--as-bg-timeline);
+}
+
+.v11-workspace.is-timeline-hidden .v11-timeline {
+  display: none;
+}
+
+.v11-workspace.is-timeline-compact .v11-timeline {
+  max-height: var(--as-timeline-height);
+}
+
+.v11-timeline .timeline-panel {
+  margin: 0;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.v11-timeline .timeline-heading h2 {
+  font-size: var(--as-font-size-md);
+}
+
+.v11-timeline .stage-markers {
+  gap: 4px;
+}
+
+.v11-timeline .stage-marker {
+  padding: 4px 6px;
+  font-size: var(--as-font-size-xs);
+}
+
+/* —— Dental map surface host (UX-3) —— */
+.v11-dental-map-surface {
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: 140px;
+  overflow: auto;
+  border: 1px solid var(--as-border-soft);
+  border-radius: var(--as-radius-sm);
+  background: var(--as-bg-panel-soft);
+}
+
+.v11-dental-map-surface:empty {
+  display: none;
+}
+
+/* —— Status chips —— */
+.v11-chip,
+.segmentation-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid var(--as-chip-border);
+  border-radius: var(--as-radius-sm);
+  background: var(--as-chip-bg);
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.segmentation-chip {
+  border-color: var(--as-chip-experimental-border);
+  background: var(--as-chip-experimental-bg);
+  color: var(--as-warning);
+}
+
+/* —— Tooltips —— */
+.v11-tooltip {
+  z-index: 40;
+  max-width: 220px;
+  padding: 6px 8px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-sm);
+  background: #121a22;
+  color: var(--as-text-primary);
+  font-size: var(--as-font-size-sm);
+  line-height: var(--as-line-tight);
+  box-shadow: var(--as-shadow-panel);
+}
+
+.v11-tooltip-arrow {
+  fill: #121a22;
+}
+
+.v11-collapsible-content[data-state="closed"] {
+  display: none;
+}
+
+/* —— Compact workflow nav (top) —— */
+.v11-topbar .cad-workflow-step {
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.v11-topbar .cad-workflow-lock-hint {
+  display: none;
+}
+
+.v11-topbar .cad-workflow-step span {
+  font-size: 9px;
+}
+
+.v11-topbar .cad-case-identity {
+  flex-basis: 104px;
+}
+
+.v11-topbar .primary-button {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+/* Reduce Level-1 essay density in the rail */
+.v11-rail-body .cad-review-note {
+  font-size: var(--as-font-size-sm);
+  line-height: var(--as-line-body);
+}
+
+.v11-rail-body details.segmentation-technical-details,
+.v11-rail-body details.as-advanced-details {
+  margin-top: 4px;
+}
+
+/* Viewport must remain the majority of the workspace width */
+@media (min-width: 1280px) {
+  .v11-workspace.is-rail-collapsed.is-inspector-collapsed .cad-viewport-column,
+  .v11-workspace.is-rail-collapsed.is-inspector-minimized .cad-viewport-column {
+    min-width: 60%;
+  }
+
+  .v11-workspace.is-doctor-mode.is-rail-collapsed .cad-viewport-column {
+    min-width: 58%;
+  }
+}
+
+.v11-workspace.is-doctor-mode .v11-inspector-scroll {
+  max-height: 100%;
+}
+
+.v11-workspace.is-doctor-mode .cad-workflow-step {
+  transition: background-color var(--as-motion-fast, 120ms) ease,
+    color var(--as-motion-fast, 120ms) ease,
+    opacity var(--as-motion-ui, 160ms) ease;
+}
+
+.v11-workspace.is-doctor-mode .cad-workflow-step.is-locked,
+.v11-workspace.is-doctor-mode .cad-workflow-step[data-navigation="explain"] {
+  opacity: 0.55;
+}
+
+.v11-workspace.is-doctor-mode .cad-workflow-step.is-current {
+  opacity: 1;
+  font-weight: 650;
+}
+
+.v11-tool-rail.is-tools-only .v11-rail-icons {
+  gap: 4px;
+}
+
+.experience-mode-header-toggle {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.segmentation-review-more {
+  display: inline-flex;
+  align-items: center;
+}
+
+.segmentation-review-more > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.segmentation-review-more-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+@media (max-width: 1439px) {
+  .v11-workspace:not(.is-rail-expanded-forced) {
+    /* Prefer collapsed rail on laptop widths when CAD desk is active — JS also sets this */
+  }
+}
+
+/* Hide legacy review-workspace chrome when present beside CAD shell */
+.v11-shell .review-workspace,
+.v11-shell .topbar:not(.cad-header) {
+  display: none;
+}

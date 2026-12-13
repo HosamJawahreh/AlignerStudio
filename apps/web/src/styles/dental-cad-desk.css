@@ -1,0 +1,1295 @@
+/* V1.1 UX-2 final WOW — viewport-dominant Dental CAD Desk */
+
+.dental-cad-desk {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  gap: 0;
+}
+
+.dental-cad-desk-review {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--as-border-soft);
+  background: rgba(12, 16, 22, 0.92);
+}
+
+.dental-cad-desk-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+
+.dental-cad-desk-viewport {
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+}
+
+.dental-cad-desk-map {
+  flex: 0 0 auto;
+  border-top: 1px solid rgba(210, 198, 176, 0.12);
+  background: linear-gradient(180deg, rgba(14, 18, 24, 0.98), rgba(10, 13, 18, 0.99));
+  max-height: 118px;
+  overflow: hidden;
+}
+
+.cad-workspace.is-dental-cad-desk.is-doctor-mode .cad-viewport-header {
+  display: none;
+}
+
+.cad-workspace.is-dental-cad-desk.is-doctor-mode .cad-viewport-frame {
+  min-height: 0;
+  flex: 1;
+}
+
+.cad-workspace.is-dental-cad-desk.is-doctor-mode .layout-viewport,
+.cad-workspace.is-dental-cad-desk.is-doctor-mode [data-testid="layout-viewport"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cad-workspace.is-dental-cad-desk.is-doctor-mode .v11-dental-map-surface {
+  order: 3;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+
+.cad-workspace.is-dental-cad-desk.is-doctor-mode .segmentation-review-desk {
+  order: 0;
+}
+
+.cad-workspace.is-dental-cad-desk.is-doctor-mode .cad-inspector {
+  max-width: var(--as-panel-width-inspector, 300px);
+}
+
+.cad-workspace.is-dental-cad-desk.is-doctor-mode.is-inspector-collapsed .cad-inspector,
+.cad-workspace.is-dental-cad-desk.is-doctor-mode.is-inspector-minimized .cad-inspector {
+  max-width: 48px;
+}
+
+.segmentation-review-desk-primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 10px;
+}
+
+.segmentation-review-desk.is-doctor-compact .segmentation-review-desk-primary {
+  padding: 4px 10px;
+  gap: 6px 8px;
+  justify-content: flex-end;
+}
+
+.segmentation-review-desk-primary strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--as-text);
+}
+
+.segmentation-review-desk-counts {
+  display: inline-flex;
+  gap: 10px;
+  color: var(--as-text-secondary);
+  font-size: 11px;
+}
+
+.segmentation-review-desk-chip {
+  border: 1px solid var(--as-border-soft);
+  border-radius: 3px;
+  padding: 2px 7px;
+  font-size: 10px;
+  color: var(--as-text-secondary);
+}
+
+.segmentation-review-desk-chip.is-selected {
+  border-color: rgba(232, 210, 170, 0.55);
+  color: #f0e4d0;
+}
+
+.segmentation-review-desk-chip.is-muted {
+  opacity: 0.65;
+}
+
+.segmentation-review-desk-technical {
+  padding: 0 12px 8px;
+  color: var(--as-text-muted);
+  font-size: 12px;
+}
+
+.dental-cad-map {
+  padding: 6px 14px 8px;
+}
+
+.dental-cad-map-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 2px;
+}
+
+.dental-cad-map-header .eyebrow {
+  letter-spacing: 0.1em;
+  font-size: 10px;
+  color: rgba(220, 208, 186, 0.62);
+}
+
+.dental-cad-map-header small {
+  color: var(--as-text-muted);
+  font-size: 10px;
+}
+
+.dental-cad-arch {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  margin-top: 3px;
+}
+
+.dental-cad-arch-label {
+  color: rgba(210, 198, 176, 0.5);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-weight: 650;
+}
+
+.dental-cad-slots {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 3px 0 2px;
+}
+
+/* Premium arch table: slight parabolic offset so cells read as dental arches. */
+.dental-cad-arch[data-testid="dental-cad-arch-upper"] .dental-cad-slot:nth-child(1),
+.dental-cad-arch[data-testid="dental-cad-arch-upper"] .dental-cad-slot:nth-child(14) {
+  transform: translateY(5px);
+}
+.dental-cad-arch[data-testid="dental-cad-arch-upper"] .dental-cad-slot:nth-child(2),
+.dental-cad-arch[data-testid="dental-cad-arch-upper"] .dental-cad-slot:nth-child(13) {
+  transform: translateY(3px);
+}
+.dental-cad-arch[data-testid="dental-cad-arch-upper"] .dental-cad-slot:nth-child(3),
+.dental-cad-arch[data-testid="dental-cad-arch-upper"] .dental-cad-slot:nth-child(12) {
+  transform: translateY(1px);
+}
+.dental-cad-arch[data-testid="dental-cad-arch-upper"] .dental-cad-slot:nth-child(6),
+.dental-cad-arch[data-testid="dental-cad-arch-upper"] .dental-cad-slot:nth-child(7),
+.dental-cad-arch[data-testid="dental-cad-arch-upper"] .dental-cad-slot:nth-child(8),
+.dental-cad-arch[data-testid="dental-cad-arch-upper"] .dental-cad-slot:nth-child(9) {
+  transform: translateY(-2px);
+}
+
+.dental-cad-arch[data-testid="dental-cad-arch-lower"] .dental-cad-slot:nth-child(1),
+.dental-cad-arch[data-testid="dental-cad-arch-lower"] .dental-cad-slot:nth-child(14) {
+  transform: translateY(-5px);
+}
+.dental-cad-arch[data-testid="dental-cad-arch-lower"] .dental-cad-slot:nth-child(2),
+.dental-cad-arch[data-testid="dental-cad-arch-lower"] .dental-cad-slot:nth-child(13) {
+  transform: translateY(-3px);
+}
+.dental-cad-arch[data-testid="dental-cad-arch-lower"] .dental-cad-slot:nth-child(3),
+.dental-cad-arch[data-testid="dental-cad-arch-lower"] .dental-cad-slot:nth-child(12) {
+  transform: translateY(-1px);
+}
+.dental-cad-arch[data-testid="dental-cad-arch-lower"] .dental-cad-slot:nth-child(6),
+.dental-cad-arch[data-testid="dental-cad-arch-lower"] .dental-cad-slot:nth-child(7),
+.dental-cad-arch[data-testid="dental-cad-arch-lower"] .dental-cad-slot:nth-child(8),
+.dental-cad-arch[data-testid="dental-cad-arch-lower"] .dental-cad-slot:nth-child(9) {
+  transform: translateY(2px);
+}
+
+.dental-cad-slot {
+  min-width: 32px;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(220, 210, 190, 0.16);
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(34, 40, 46, 0.98), rgba(20, 24, 30, 0.98));
+  color: #efe6d8;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+
+.dental-cad-slot strong {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dental-cad-slot em {
+  font-style: normal;
+  font-size: 7px;
+  color: rgba(230, 200, 150, 0.65);
+  line-height: 1;
+}
+
+.dental-cad-slot.is-presentation {
+  border-style: solid;
+  border-color: rgba(214, 180, 120, 0.24);
+}
+
+.dental-cad-slot.is-unresolved {
+  border-color: rgba(214, 180, 120, 0.34);
+}
+
+.dental-cad-slot.is-hovered {
+  border-color: rgba(240, 224, 190, 0.8);
+  background: rgba(48, 54, 60, 0.98);
+  z-index: 1;
+}
+
+.dental-cad-slot.is-selected {
+  border-color: rgba(244, 220, 170, 0.95);
+  background: linear-gradient(180deg, rgba(72, 58, 38, 0.98), rgba(48, 40, 28, 0.98));
+  color: #f7ebd4;
+  box-shadow: 0 0 0 1px rgba(244, 220, 170, 0.22);
+  z-index: 2;
+}
+
+.dental-cad-slot.is-hidden {
+  opacity: 0.35;
+}
+
+.dental-cad-empty {
+  color: var(--as-text-muted);
+  font-size: 11px;
+}
+
+.dental-cad-desk.is-doctor-mode .viewport-technical-tools:not([open]) {
+  opacity: 0.45;
+}
+
+.cad-workspace.is-dental-cad-desk.is-doctor-mode .contextual-workspace-toolbar {
+  padding: 4px 8px;
+  gap: 4px;
+  min-height: 0;
+  border-bottom: 1px solid rgba(210, 198, 176, 0.08);
+  background: rgba(12, 16, 22, 0.55);
+}
+
+.cad-workspace.is-dental-cad-desk.is-doctor-mode .contextual-workspace-toolbar .viewer-tool {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.cad-workspace.is-dental-cad-desk .cad-left.is-rail-collapsed,
+.cad-workspace.is-dental-cad-desk.is-rail-collapsed .v11-tool-rail {
+  width: 52px;
+}
+
+@media (max-width: 1280px) {
+  .dental-cad-desk-map {
+    max-height: 108px;
+  }
+  .dental-cad-slot {
+    min-width: 28px;
+    width: 28px;
+    height: 26px;
+  }
+}
+
+/* UX-3 — Treatment Setup CAD desk */
+
+.setup-tool-palette {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 12px;
+  border-bottom: 1px solid rgba(210, 198, 176, 0.12);
+}
+
+.setup-tool-palette-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.setup-tool-palette-header small {
+  color: var(--as-text-muted);
+  font-size: 10px;
+}
+
+.setup-tool-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.setup-tool-button,
+.setup-tool-chip {
+  border: 1px solid rgba(210, 198, 176, 0.18);
+  background: rgba(22, 26, 32, 0.95);
+  color: var(--as-text-secondary);
+  border-radius: 3px;
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.setup-tool-button.is-active,
+.setup-tool-chip.is-active {
+  border-color: rgba(244, 220, 170, 0.7);
+  color: #f4e6c8;
+  background: rgba(56, 46, 32, 0.98);
+}
+
+.setup-tool-button:disabled,
+.setup-tool-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.setup-tool-note {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--as-text-muted);
+}
+
+.tooth-setup-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 14px;
+  min-height: 0;
+}
+
+.tooth-setup-inspector.empty h2 {
+  margin: 4px 0;
+  font-size: 15px;
+}
+
+.tooth-setup-inspector-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tooth-setup-inspector-header h2 {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.tooth-setup-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 11px;
+  color: var(--as-text-secondary);
+}
+
+.tooth-setup-lock {
+  border: 1px solid rgba(196, 120, 72, 0.45);
+  background: rgba(48, 28, 18, 0.55);
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.tooth-setup-lock strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.tooth-setup-contact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.tooth-setup-limits {
+  font-size: 10px;
+  color: var(--as-text-muted);
+}
+
+.dental-cad-surface-toggle {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.dental-cad-surface-toggle button {
+  border: 1px solid rgba(210, 198, 176, 0.18);
+  background: transparent;
+  color: var(--as-text-muted);
+  border-radius: 3px;
+  font-size: 10px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+.dental-cad-surface-toggle button.is-active {
+  color: #f0e4d0;
+  border-color: rgba(244, 220, 170, 0.55);
+}
+
+.dental-cad-slot.is-moved {
+  box-shadow: inset 0 -2px 0 rgba(214, 180, 120, 0.55);
+}
+
+.dental-cad-chip {
+  font-style: normal;
+  font-size: 9px;
+  opacity: 0.75;
+  margin-left: 2px;
+}
+
+.tooth-cad-table.is-verify .tooth-cad-table-head,
+.tooth-cad-table.is-verify .tooth-cad-table-row {
+  grid-template-columns: minmax(52px, 1.1fr) 0.7fr 0.75fr 1fr;
+}
+
+.tooth-cad-table-row.is-unresolved {
+  color: rgba(220, 214, 200, 0.55);
+}
+
+.tooth-cad-table-head,
+.tooth-cad-table-row {
+  display: grid;
+  grid-template-columns: minmax(48px, 1.2fr) 0.7fr 0.7fr 0.9fr;
+  gap: 6px;
+  align-items: center;
+  font-size: 11px;
+}
+
+.tooth-cad-table-head {
+  color: var(--as-text-muted);
+  padding: 2px 6px 4px;
+  position: sticky;
+  top: 0;
+  background: rgba(12, 16, 22, 0.96);
+}
+
+.tooth-cad-table-row {
+  border: 0;
+  border-bottom: 1px solid rgba(210, 198, 176, 0.08);
+  background: transparent;
+  color: var(--as-text-secondary);
+  text-align: left;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.tooth-cad-table-row.is-hovered {
+  background: rgba(48, 54, 60, 0.7);
+}
+
+.tooth-cad-table-row.is-selected {
+  background: rgba(72, 58, 38, 0.85);
+  color: #f7ebd4;
+}
+
+.setup-cad-timeline .timeline-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 10px;
+  color: var(--as-text-muted);
+  padding: 0 2px 4px;
+}
+
+.setup-cad-timeline .timeline-relationship {
+  margin: 4px 2px 0;
+  font-size: 10px;
+  color: var(--as-text-muted);
+}
+
+.setup-cad-timeline .stage-marker.is-final small,
+.setup-cad-timeline .stage-marker.is-initial small {
+  letter-spacing: 0.02em;
+}
+
+.v11-workspace.is-timeline-compact .v11-bottom-timeline,
+.v11-workspace.is-timeline-compact .bottom-timeline {
+  max-height: 148px;
+}
+
+.cad-workspace.is-treatment-setup-cad .v11-dental-map-surface {
+  max-height: 148px;
+}
+
+/* UX-4 — Staging desk */
+
+.timeline-context-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 10px;
+  color: var(--as-text-secondary);
+  padding: 0 2px 6px;
+}
+
+.timeline-stale-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border: 1px solid rgba(196, 120, 72, 0.45);
+  background: rgba(48, 28, 18, 0.55);
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.timeline-scrub {
+  position: relative;
+  margin: 2px 0 8px;
+}
+
+.timeline-scrub .stage-slider {
+  width: 100%;
+}
+
+.timeline-scrub-ticks {
+  position: relative;
+  height: 4px;
+  margin-top: 2px;
+}
+
+.timeline-scrub-ticks span {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 4px;
+  background: rgba(210, 198, 176, 0.35);
+  transform: translateX(-50%);
+}
+
+.timeline-scrub-ticks span.is-current {
+  background: rgba(244, 220, 170, 0.95);
+  height: 6px;
+}
+
+.timeline-marker-actions {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 6px;
+}
+
+.staging-movement-layer,
+.staging-arch-summary {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid rgba(210, 198, 176, 0.12);
+  border-radius: 4px;
+  background: rgba(14, 18, 24, 0.65);
+}
+
+.staging-movement-header,
+.staging-arch-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+}
+
+.staging-micro-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.staging-micro-row {
+  display: grid;
+  grid-template-columns: 72px 1fr 64px;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+}
+
+.staging-bar-track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(210, 198, 176, 0.12);
+  overflow: hidden;
+}
+
+.staging-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, rgba(214, 180, 120, 0.55), rgba(244, 220, 170, 0.9));
+}
+
+.staging-micro-delta {
+  font-size: 11px;
+  color: var(--as-text-secondary);
+}
+
+.staging-arch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.staging-arch-chip {
+  border: 1px solid rgba(210, 198, 176, 0.22);
+  background: rgba(40, 36, 28, 0.85);
+  color: #f0e4d0;
+  border-radius: 3px;
+  font-size: 10px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.staging-arch-chip.is-selected {
+  border-color: rgba(244, 220, 170, 0.85);
+}
+
+.tooth-cad-table.is-staging .tooth-cad-table-head,
+.tooth-cad-table.is-staging .tooth-cad-table-row {
+  grid-template-columns: minmax(44px, 1fr) 0.5fr 0.7fr 0.7fr 0.8fr;
+}
+
+.tooth-cad-table-row.is-active-stage strong {
+  color: #f4e6c8;
+}
+
+.doctor-refinement-desk .refinement-state-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 10px;
+}
+
+.refinement-stale-block {
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.v11-workspace.is-timeline-compact .staging-desk-timeline {
+  max-height: 220px;
+  overflow: auto;
+}
+
+/* UX-5 — Appliance CAD desk */
+.appliance-tool-rail {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--border, #d5d8de) 80%, transparent);
+}
+
+.appliance-cad-inspector {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel, #f7f8fa) 92%, #dce7f5);
+}
+
+.appliance-cad-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.appliance-site-list,
+.attachment-library-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.appliance-site-button,
+.attachment-library-item {
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: color-mix(in srgb, #fff 80%, transparent);
+  cursor: pointer;
+}
+
+.appliance-site-list .is-selected .appliance-site-button,
+.attachment-library-item.is-selected {
+  border-color: color-mix(in srgb, var(--accent, #2f6fed) 55%, transparent);
+  background: color-mix(in srgb, var(--accent, #2f6fed) 12%, #fff);
+}
+
+.ipr-amount-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0 2px;
+}
+
+.ipr-amount-controls button {
+  min-width: 28px;
+}
+
+.appliance-stale {
+  margin: 0;
+  font-size: 12px;
+  color: #8a4b00;
+}
+
+.appliance-preview-meta,
+.appliance-staging-record {
+  display: grid;
+  gap: 2px;
+}
+
+.tooth-appliance-indicators {
+  display: inline-flex;
+  gap: 4px;
+  font-size: 10px;
+}
+
+.tooth-appliance-indicators em {
+  font-style: normal;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent, #2f6fed) 14%, transparent);
+  cursor: pointer;
+}
+
+.tooth-cad-table.is-appliances .tooth-cad-table-head,
+.tooth-cad-table.is-appliances .tooth-cad-table-row {
+  grid-template-columns: minmax(48px, 1.1fr) repeat(4, minmax(36px, 0.8fr)) minmax(48px, 0.9fr);
+}
+
+.tooth-cad-table.is-staging.is-appliances .tooth-cad-table-head,
+.tooth-cad-table.is-staging.is-appliances .tooth-cad-table-row {
+  grid-template-columns: minmax(48px, 1fr) repeat(5, minmax(32px, 0.7fr));
+}
+
+/* UX-6 — Validation / clinical review desk */
+.validation-review-desk {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel, #f7f8fa) 94%, #e8eef8);
+}
+
+.validation-review-header h2 {
+  margin: 2px 0 4px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.validation-review-header p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.validation-stale-banner {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #f0c36d 22%, transparent);
+  font-size: 12px;
+}
+
+.validation-severity-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.validation-area-row ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.validation-area-row li {
+  display: grid;
+  gap: 1px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #fff 75%, transparent);
+  font-size: 11px;
+}
+
+.validation-area-row li.is-quiet {
+  opacity: 0.55;
+}
+
+.validation-area-row li.is-attention {
+  border: 1px solid color-mix(in srgb, var(--accent, #2f6fed) 35%, transparent);
+}
+
+.validation-finding-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.validation-finding-button {
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: color-mix(in srgb, #fff 82%, transparent);
+  cursor: pointer;
+}
+
+.validation-finding-list .is-selected .validation-finding-button {
+  border-color: color-mix(in srgb, var(--accent, #2f6fed) 55%, transparent);
+  background: color-mix(in srgb, var(--accent, #2f6fed) 12%, #fff);
+}
+
+.validation-severity-tag {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.validation-severity-tag.is-errors {
+  color: #9b2c2c;
+}
+
+.validation-severity-tag.is-warnings {
+  color: #8a4b00;
+}
+
+.validation-severity-tag.is-unavailable {
+  color: #4a5568;
+}
+
+.validation-finding-context {
+  display: grid;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--border, #d5d8de) 70%, transparent);
+}
+
+.validation-finding-actions,
+.validation-desk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.validation-technical-details {
+  font-size: 11px;
+}
+
+.cad-workspace.is-doctor-mode.is-workspace-validation .adaptive-inspector,
+.cad-workspace.is-doctor-mode .cad-inspector .analysis-section:not(.validation-review-desk) {
+  /* Prefer the compact review desk over stacked engineering panels. */
+}
+
+.v11-workspace.is-doctor-mode .viewport-technical-tools {
+  display: none;
+}
+
+/* UX-7 — Production / manufacturing desk */
+.production-desk {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel, #f7f8fa) 94%, #e7f0ea);
+}
+
+.production-desk-header h2 {
+  margin: 2px 0 4px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.production-stale-banner {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #f0c36d 22%, transparent);
+  font-size: 12px;
+}
+
+.production-reason-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.production-reason-list button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 4px 0;
+  font-size: 12px;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.production-readiness-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.production-readiness-button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: color-mix(in srgb, #fff 82%, transparent);
+  cursor: pointer;
+}
+
+.production-readiness-button small {
+  grid-column: 1 / -1;
+  opacity: 0.8;
+}
+
+.production-readiness-list .is-selected .production-readiness-button {
+  border-color: color-mix(in srgb, var(--accent, #2f6fed) 55%, transparent);
+  background: color-mix(in srgb, var(--accent, #2f6fed) 12%, #fff);
+}
+
+.production-status-chip {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  opacity: 0.85;
+}
+
+.production-status-chip.is-ready {
+  color: #276749;
+}
+
+.production-status-chip.is-review {
+  color: #8a4b00;
+}
+
+.production-status-chip.is-not_available,
+.production-status-chip.is-stale,
+.production-status-chip.is-blocked {
+  color: #9b2c2c;
+}
+
+.production-item-context,
+.production-export-preview {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--border, #d5d8de) 70%, transparent);
+}
+
+.production-export-preview dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+  margin: 0;
+}
+
+.production-export-preview dt {
+  font-size: 10px;
+  text-transform: uppercase;
+  opacity: 0.65;
+}
+
+.production-export-preview dd {
+  margin: 0;
+  font-size: 12px;
+}
+
+.production-secondary-metrics {
+  display: grid;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.production-desk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.production-manifest-fold,
+.production-overlay-honesty {
+  font-size: 11px;
+}
+
+/* UX-8 — Final review decision desk */
+.final-review-desk {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel, #f7f8fa) 94%, #ece8f6);
+}
+
+.final-review-header h2 {
+  margin: 2px 0 4px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.final-review-summary-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.final-review-summary-button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: color-mix(in srgb, #fff 82%, transparent);
+  cursor: pointer;
+}
+
+.final-review-summary-button small {
+  grid-column: 1 / -1;
+  opacity: 0.8;
+}
+
+.final-review-summary-list .is-selected .final-review-summary-button {
+  border-color: color-mix(in srgb, var(--accent, #2f6fed) 55%, transparent);
+  background: color-mix(in srgb, var(--accent, #2f6fed) 12%, #fff);
+}
+
+.final-status-chip {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.final-status-chip.is-ready {
+  color: #276749;
+}
+
+.final-status-chip.is-review,
+.final-status-chip.is-stale,
+.final-status-chip.is-not_available {
+  color: #8a4b00;
+}
+
+.final-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.final-review-change-form {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--border, #d5d8de) 70%, transparent);
+}
+
+.final-review-change-form label {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.final-review-change-form textarea,
+.final-review-change-form select {
+  width: 100%;
+}
+
+.final-review-provenance,
+.production-secondary-fold {
+  font-size: 11px;
+}
+
+.final-review-progression {
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--border, #d5d8de) 70%, transparent);
+}
+
+.final-review-progression ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.final-review-progression button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 3px 6px;
+  font-size: 11px;
+  background: color-mix(in srgb, #fff 78%, transparent);
+  cursor: pointer;
+}
+
+.final-review-progression button.is-selected {
+  border-color: color-mix(in srgb, var(--accent, #2f6fed) 50%, transparent);
+}
+
+/* UX-9 — Export + reopen + reverify desk */
+.export-desk {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel, #f7f8fa) 94%, #e7eef8);
+}
+
+.export-desk-header h2 {
+  margin: 2px 0 4px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.export-preflight,
+.export-reverify-block dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+  margin: 0;
+}
+
+.export-preflight div,
+.export-reverify-block dl div {
+  display: grid;
+  gap: 2px;
+}
+
+.export-preflight dt,
+.export-reverify-block dt {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  opacity: 0.72;
+}
+
+.export-preflight dd,
+.export-reverify-block dd {
+  margin: 0;
+  font-size: 13px;
+}
+
+.export-desk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.export-package-summary,
+.export-hashes-fold,
+.export-reopen-block,
+.export-reverify-block {
+  font-size: 12px;
+}
+
+.export-reopen-checks {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.export-reopen-checks li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.export-check-chip.is-checked,
+.export-check-chip.is-ready {
+  color: #276749;
+}
+
+.export-check-chip.is-missing,
+.export-check-chip.is-mismatch {
+  color: #8a4b00;
+}
+
+.export-blocked,
+.export-reverify-result.is-blocked,
+.export-roundtrip-gate.is-mismatch {
+  color: #9b2c2c;
+}
+
+.export-roundtrip-gate {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #fff 84%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border, #d5d8de) 70%, transparent);
+}
+
+.export-roundtrip-gate.is-match {
+  border-color: color-mix(in srgb, #276749 40%, transparent);
+}
+
+.export-roundtrip-gate.is-mismatch {
+  border-color: color-mix(in srgb, #9b2c2c 45%, transparent);
+}

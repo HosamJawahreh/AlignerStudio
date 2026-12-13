@@ -1,0 +1,23 @@
+{
+  "name": "alignerstudio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "./scripts/start_demo.sh",
+    "dev:web": "pnpm --filter @alignerstudio/web dev --host 0.0.0.0 --strictPort",
+    "dev:api": "ALIGNER_RESOURCES_ROOT=${ALIGNER_RESOURCES_ROOT:-../AlignerStudioResources} PYTHONPATH=.:services/api ALIGNERSTUDIO_SEGMENTATION_BACKEND=toothgroupnet ALIGNERSTUDIO_VALIDATION_PROCESS_ISOLATION=0 ${ALIGNER_RESOURCES_ROOT:-../AlignerStudioResources}/runtime/python-env/bin/python -m uvicorn app.main:app --app-dir services/api --reload --reload-dir services/api --reload-dir domain --reload-dir engines --reload-dir adapters --host 0.0.0.0 --port 8000",
+    "build": "pnpm -r --filter=./packages/* --filter=./apps/* build",
+    "test": "pnpm -r test",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "prettier": "^3.3.3"
+  },
+  "packageManager": "pnpm@9.0.0"
+}
