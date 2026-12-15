@@ -1852,14 +1852,13 @@ def process_case_pipeline(
     try:
         from app.cervical_presentation import (
             persist_clinical_teeth,
-            prewarm_presentation,
             sha256_file as _sha,
         )
 
         instances = result.get("tooth_instances") or []
         if instances:
+            # Keep source instances for Verify; defer the CPU-heavy presentation derivation.
             persist_clinical_teeth(case_id, arch, _sha(Path(mesh.file_path)), list(instances))
-            prewarm_presentation(case_id, arch, mesh.file_path)
     except Exception:
         pass  # best effort; Verify falls back to the clinical teeth unchanged
     # Honest provenance: markers are never consumed by ToothInstanceNet V1, and the Doctor
@@ -2542,6 +2541,15 @@ class VerifyMissingFdiRequest(BaseModel):
     arch: str
     fdi: int
     action: str
+    confirm_tooth_instance_ids: list[str] | None = None
+
+
+class VerifyArchDentitionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    arch: str
+    present_fdi: list[int]
+    excluded_tooth_ref: str
 
 
 class VerifyAcceptRequest(BaseModel):
@@ -2761,9 +2769,16 @@ def _verify_review_call(fn: Callable[[], dict]) -> dict:
 @router.get("/{case_id}/verify-review")
 def get_verify_review(case_id: str) -> dict:
     """Verify Teeth review: model proposals, doctor decisions, deterministic checks, acceptance."""
+    from app.confirmed_absence import current as current_confirmed_absence
     from app.verify_review import get_review
 
-    return get_review(case_id, _verify_review_contexts(case_id))
+    view = get_review(case_id, _verify_review_contexts(case_id))
+    if view["state"] == "unavailable":
+        # Show saved scan-bound observations even while a rebuild is pending.
+        view["absent_fdi"] = current_confirmed_absence(
+            case_id, _automatic_draft_review_contexts(case_id)
+        )
+    return view
 
 
 @router.get("/{case_id}/verify-review/automatic-draft")
@@ -2790,13 +2805,53 @@ def put_verify_tooth_decision(
 
 @router.put("/{case_id}/verify-review/missing-fdi")
 def put_verify_missing_fdi(case_id: str, request: VerifyMissingFdiRequest) -> dict:
-    """Doctor-authored absent FDI position; no tooth geometry is added or removed."""
-    from app.verify_review import set_absent_fdi
+    """Record an absent FDI position and optional, explicitly requested proposal confirmations."""
+    from app.confirmed_absence import set_position
+    from app.verify_review import ReviewError, get_review, set_absent_fdi
 
-    contexts = _verify_review_contexts(case_id)
-    return _verify_review_call(
-        lambda: set_absent_fdi(case_id, contexts, request.arch, request.fdi, request.action)
-    )
+    segmentation_contexts = _automatic_draft_review_contexts(case_id)
+    review_contexts = _verify_review_contexts(case_id)
+
+    def save() -> dict:
+        # An empty chart position can be recorded as soon as segmentation is current.
+        # Instance confirmations still require the exact reconstructed review binding.
+        review_current = bool(review_contexts) and all(
+            not context["problems"] for context in review_contexts.values()
+        )
+        if request.confirm_tooth_instance_ids and not review_current:
+            raise ReviewError(
+                "rebuild_not_current", 409,
+                "Tooth instance confirmations require a current reconstruction.",
+            )
+        if review_current:
+            set_absent_fdi(
+                case_id, review_contexts, request.arch, request.fdi,
+                request.action, request.confirm_tooth_instance_ids,
+            )
+        absent_fdi = set_position(
+            case_id, segmentation_contexts, request.arch, request.fdi, request.action
+        )
+        view = get_review(case_id, review_contexts)
+        if view["state"] == "unavailable":
+            view["absent_fdi"] = absent_fdi
+        return view
+
+    return _verify_review_call(save)
+
+
+@router.put("/{case_id}/verify-review/arch-dentition")
+def put_verify_arch_dentition(case_id: str, request: VerifyArchDentitionRequest) -> dict:
+    """Record the doctor's complete arch list and a reviewed excess source segment."""
+    from app.confirmed_dentition import set_arch
+    from app.verify_review import automatic_draft_state
+
+    contexts = _automatic_draft_review_contexts(case_id)
+
+    def save() -> dict:
+        set_arch(case_id, contexts, request.arch, request.present_fdi, request.excluded_tooth_ref)
+        return automatic_draft_state(case_id, contexts)
+
+    return _verify_review_call(save)
 
 
 @router.post("/{case_id}/verify-review/accept")

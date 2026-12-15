@@ -248,6 +248,25 @@
   backdrop-filter: blur(8px);
 }
 
+.cad-segmentation-review-alerts {
+  position: absolute;
+  right: 14px;
+  top: 57px;
+  z-index: 5;
+  width: min(320px, calc(100% - 28px));
+  padding: 8px 11px;
+  border: 1px solid rgba(244, 193, 78, 0.5);
+  border-radius: 8px;
+  background: rgba(16, 21, 26, 0.9);
+  color: #f4d69a;
+  font-size: 11px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.cad-segmentation-review-alerts p { margin: 0 0 5px; }
+.cad-segmentation-review-alerts p:last-child { margin-bottom: 0; }
+
 .cad-seg-processing {
   position: absolute;
   left: 50%;
@@ -1387,17 +1406,15 @@
 }
 
 /*
- * Verify Teeth: FDI numbers drawn on the crown surface, centred on the anchor point
- * (translate(-50%, -50%)). 17.6px is 1.6 x the original 11px label.
+ * Verify Teeth: compact FDI text centred on the visible crown surface, not boxed callouts.
  */
 .stage-tooth-label.is-surface {
-  padding: 0.08em 0.14em 0.02em;
+  padding: 0;
   border: 0;
-  border-radius: 4px;
   background: transparent;
   color: #102c66;
-  font-size: 17.6px;
-  font-weight: 750;
+  font-size: clamp(12px, 1.4vw, 15px);
+  font-weight: 700;
   line-height: 1;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -1409,25 +1426,21 @@
 
 .stage-tooth-label.is-surface[data-label-state="doctor"] {
   color: #0d3fa6;
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 2px;
+  font-weight: 750;
 }
 
 .stage-tooth-label.is-surface[data-label-state="review"] {
-  padding: 0.08em 0.22em 0.02em;
-  border: 1.5px dashed rgba(176, 98, 0, 0.9);
-  background: rgba(255, 244, 222, 0.85);
   color: #7a4100;
-  text-shadow: none;
+  text-shadow:
+    0 0 2px rgba(255, 250, 240, 0.98),
+    0 0 5px rgba(255, 248, 236, 0.88);
 }
 
 .stage-tooth-label.is-surface[data-label-state="unavailable"] {
-  padding: 0.08em 0.22em 0.02em;
-  border: 1.5px dashed rgba(96, 96, 104, 0.85);
-  background: rgba(240, 240, 242, 0.82);
   color: #4a4a52;
-  text-shadow: none;
+  text-shadow:
+    0 0 2px rgba(255, 250, 240, 0.98),
+    0 0 5px rgba(255, 248, 236, 0.88);
 }
 
 .stage-tooth-label.is-surface[data-label-state="missing"] {
@@ -1438,7 +1451,7 @@
   color: #ffffff;
   background: #2f62b8;
   border: 0;
-  padding: 0.08em 0.24em 0.02em;
+  padding: 0.08em 0.18em 0.02em;
   text-shadow: none;
   text-decoration: none;
 }

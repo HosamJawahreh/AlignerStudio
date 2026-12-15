@@ -806,8 +806,12 @@ def _toothgroupnet_diagnostic(
     runtime = {
         "backend": "toothgroupnet",
         "device": device,
-        "provider": "PyTorch CUDA" if device == "cuda" else "PyTorch CPU",
-        "cuda_available": execution_configuration.get("cuda_available"),
+        "provider": "Verified saved native inference" if device == "cache" else (
+            "PyTorch CUDA" if device == "cuda" else "PyTorch CPU"
+        ),
+        "inference_reuse": stage_timings.get("inference_reuse"),
+        "source_execution_device": stage_timings.get("source_execution_device"),
+        "cuda_available": None if device == "cache" else execution_configuration.get("cuda_available"),
         "cuda_version": execution_configuration.get("torch_cuda_version"),
         "cuda_device": cuda_device,
         "cuda_fallback_reason": stage_timings.get("cuda_fallback_reason"),

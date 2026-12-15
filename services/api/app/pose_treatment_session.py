@@ -446,7 +446,23 @@ class PoseTreatmentSession:
                 raise SessionError("session_invalid", detail="version_cycle")
             version = self.versions[current_id]
             if version.parent_version_id is None:
-                return {}
+                baseline: dict[int, dict[str, Any]] = {}
+                for numbers in (self.source.get("confirmed_absent_fdi") or {}).values():
+                    for fdi_number in numbers:
+                        if fdi_number in accepted_fdi:
+                            raise SessionError("session_invalid", detail="absent_tooth_is_scan_identity")
+                        baseline[fdi_number] = {
+                            "fdi_number": fdi_number,
+                            "status": ToothStatus.MISSING.value,
+                            "provenance": DataProvenance.CLINICALLY_REVIEWED.value,
+                            "doctor_confirmed": True,
+                            "author": Author("doctor").to_document(),
+                            "revision_id": version.version_id,
+                            "updated_at": version.created_at,
+                            "identity_source": "doctor_confirmed_absent",
+                            "geometry_present": False,
+                        }
+                return baseline
 
             next_seen = seen | {current_id}
             if version.operation in ("undo", "redo", "restore"):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -41,6 +42,14 @@ from adapters.toothgroupnet.preprocessing import (
 UNCERTAIN_FACE_LABEL = -2
 UNASSIGNED_FACE_LABEL = -1
 GINGIVA_INSTANCE_LABEL = 0
+REQUIRED_NATIVE_EVIDENCE = frozenset({
+    "fps_point_features", "fps_vertex_indices", "fps_semantic_logits_sum",
+    "fps_semantic_logits_by_checkpoint", "fps_tooth_mask_logits_sum", "fps_offset_mean",
+    "fps_second_stage_logits_by_checkpoint", "fps_second_stage_coverage_by_checkpoint",
+    "fps_second_stage_crop_point_indices", "bdl_point_features",
+    "bdl_input_vertex_indices", "bdl_logits_mean", "bdl_crop_coverage",
+    "bdl_offset_1", "bdl_crop_point_indices",
+})
 
 _INFERENCE_LOCK = Lock()
 _SEGMENTATION_LOCK = Lock()
@@ -70,6 +79,7 @@ class ToothGroupNetworkPrediction:
     original_artifact: dict
     postprocessing: dict
     stage_timings: dict
+    inference_reuse: dict | None = None
 
     @property
     def tooth_instance_ids(self) -> tuple[int, ...]:
@@ -108,6 +118,7 @@ class ToothGroupNetworkPrediction:
             "peak_rss_bytes": self.peak_rss_bytes,
             "source_bytes_modified": False,
             "prediction_is_machine_output_requires_review": True,
+            "inference_reuse": self.inference_reuse,
             "postprocessing": self.postprocessing,
         }
 
@@ -187,20 +198,35 @@ class ToothGroupNetworkAdapter:
             arch,
         ]
         process_started = time.perf_counter()
-        try:
-            completed = _run_inference_process(
-                command,
-                cwd=runtime.source_root,
-                env=child_env,
-                log_path=log_path,
-            )
+        inference_reuse = _reuse_exact_inference(
+            run_root=run_root,
+            arch=arch,
+            source_sha=source.source_sha256,
+            source_face_count=source.face_count,
+            obj_sha=obj_sha,
+            runtime=runtime,
+            requested_device=requested_device,
+            prediction_path=prediction_npz,
+            log_path=log_path,
+        )
+        if inference_reuse:
+            completed = subprocess.CompletedProcess(command, 0)
             process_wall_seconds = time.perf_counter() - process_started
-        except subprocess.TimeoutExpired as error:
-            raise ToothGroupNetworkInferenceError(
-                f"Official TGNet inference exceeded the 900 second limit for {arch}; log: {log_path}"
-            ) from error
-        except OSError as error:
-            raise ToothGroupNetworkUnavailable(f"Could not start official TGNet runtime: {error}") from error
+        else:
+            try:
+                completed = _run_inference_process(
+                    command,
+                    cwd=runtime.source_root,
+                    env=child_env,
+                    log_path=log_path,
+                )
+                process_wall_seconds = time.perf_counter() - process_started
+            except subprocess.TimeoutExpired as error:
+                raise ToothGroupNetworkInferenceError(
+                    f"Official TGNet inference exceeded the 900 second limit for {arch}; log: {log_path}"
+                ) from error
+            except OSError as error:
+                raise ToothGroupNetworkUnavailable(f"Could not start official TGNet runtime: {error}") from error
         if completed.returncode != 0 or not prediction_npz.is_file():
             # A CUDA allocation or driver failure can terminate the isolated process
             # with SIGKILL (-9). Retry once on the official CPU-compatible runner
@@ -259,24 +285,7 @@ class ToothGroupNetworkAdapter:
                 raise ToothGroupNetworkInferenceError(
                     "Official TGNet output corner count does not match the original source mesh."
                 )
-            required_evidence = {
-                "fps_point_features",
-                "fps_vertex_indices",
-                "fps_semantic_logits_sum",
-                "fps_semantic_logits_by_checkpoint",
-                "fps_tooth_mask_logits_sum",
-                "fps_offset_mean",
-                "fps_second_stage_logits_by_checkpoint",
-                "fps_second_stage_coverage_by_checkpoint",
-                "fps_second_stage_crop_point_indices",
-                "bdl_point_features",
-                "bdl_input_vertex_indices",
-                "bdl_logits_mean",
-                "bdl_crop_coverage",
-                "bdl_offset_1",
-                "bdl_crop_point_indices",
-            }
-            if not required_evidence.issubset(model_evidence):
+            if not REQUIRED_NATIVE_EVIDENCE.issubset(model_evidence):
                 raise ToothGroupNetworkInferenceError(
                     "Official TGNet runner did not preserve all required native prediction evidence."
                 )
@@ -394,18 +403,20 @@ class ToothGroupNetworkAdapter:
         input_obj.unlink(missing_ok=True)
         process_dir.rmdir()
         runtime_seconds = time.perf_counter() - started
-        inference_seconds = float(runner_report.get("inference_seconds", process_wall_seconds))
-        model_initialization_seconds = float(runner_report.get("model_initialization_seconds", 0.0))
-        peak_rss_bytes = int(runner_report.get("peak_rss_kib", 0)) * 1024
+        inference_seconds = 0.0 if inference_reuse else float(runner_report.get("inference_seconds", process_wall_seconds))
+        model_initialization_seconds = 0.0 if inference_reuse else float(runner_report.get("model_initialization_seconds", 0.0))
+        peak_rss_bytes = 0 if inference_reuse else int(runner_report.get("peak_rss_kib", 0)) * 1024
         stage_timings = {
             "schema": "s2_stage_timings/v1",
+            "inference_reuse": inference_reuse,
             "arch": arch,
-            "device": (runner_report.get("execution_configuration") or {}).get("device"),
+            "device": "cache" if inference_reuse else (runner_report.get("execution_configuration") or {}).get("device"),
+            "source_execution_device": (runner_report.get("execution_configuration") or {}).get("device"),
             "device_requested": requested_device,
             "cuda_device": runner_report.get("cuda_device"),
             "cuda_fallback_reason": runner_report.get("cuda_fallback_reason"),
-            "peak_gpu_memory_bytes": int(runner_report.get("peak_gpu_memory_bytes", 0)),
-            "peak_gpu_reserved_bytes": int(runner_report.get("peak_gpu_reserved_bytes", 0)),
+            "peak_gpu_memory_bytes": 0 if inference_reuse else int(runner_report.get("peak_gpu_memory_bytes", 0)),
+            "peak_gpu_reserved_bytes": 0 if inference_reuse else int(runner_report.get("peak_gpu_reserved_bytes", 0)),
             "inference_batch_size": runner_report.get("inference_batch_size", 1),
             "ingest_validate": {
                 "wall_seconds": max(0.0, process_started - started),
@@ -423,7 +434,7 @@ class ToothGroupNetworkAdapter:
                     (runner_report.get("execution_configuration") or {}).get("fps_num_threads")
                     or fps_threads
                 ),
-                "device": (
+                "device": "cache" if inference_reuse else (
                     (runner_report.get("execution_configuration") or {}).get("device") or "cpu"
                 ),
             },
@@ -528,6 +539,7 @@ class ToothGroupNetworkAdapter:
             original_artifact=original_artifact,
             postprocessing=postprocessing,
             stage_timings=stage_timings,
+            inference_reuse=inference_reuse,
         )
         manifest = {
             "schema": "tgnet_inference_run/v3",
@@ -557,6 +569,7 @@ class ToothGroupNetworkAdapter:
             },
             "postprocessing": prediction.postprocessing,
             "stage_timings": prediction.stage_timings,
+            "inference_reuse": inference_reuse,
             "artifact": prediction.artifact,
         }
         _write_json_immutable(manifest_path, manifest)
@@ -589,6 +602,104 @@ def _collapse_corner_labels(corner_labels: np.ndarray, face_count: int) -> np.nd
     agreement = (corners[:, 0] == corners[:, 1]) & (corners[:, 1] == corners[:, 2])
     labels[agreement] = corners[agreement, 0]
     return labels
+
+
+def _reuse_exact_inference(
+    *,
+    run_root: Path,
+    arch: str,
+    source_sha: str,
+    source_face_count: int,
+    obj_sha: str,
+    runtime: ToothGroupNetworkRuntime,
+    requested_device: str,
+    prediction_path: Path,
+    log_path: Path,
+) -> dict | None:
+    """Reuse native model output only for byte-identical input and pinned model evidence.
+
+    Every case still gets its own postprocessing, artifacts, review record, and manifest.
+    A missing or altered prior artifact simply takes the ordinary inference path.
+    """
+    root = run_root.parent.parent
+    try:
+        candidates = sorted(
+            root.glob(f"*/toothgroupnet/{arch}.*.manifest.json"),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return None
+    for manifest_path in candidates:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if (
+                manifest.get("schema") != "tgnet_inference_run/v3"
+                or manifest.get("arch") != arch
+                or manifest.get("source_mesh_sha256") != source_sha
+                or manifest.get("source_mesh_sha256_after") != source_sha
+                or manifest.get("model_source_revision") != runtime.source_revision
+                or manifest.get("checkpoint_bundle_sha256") != runtime.checkpoint_bundle_sha256
+                or manifest.get("checkpoint_hashes") != runtime.checkpoint_hashes
+                or (manifest.get("preprocessing") or {}).get("prepared_obj_sha256") != obj_sha
+                or (manifest.get("execution_configuration") or {}).get("requested_device") != requested_device
+                or (manifest.get("prediction_summary") or {}).get("face_mapping_status") != "verified"
+            ):
+                continue
+            original = manifest.get("original_artifact") or {}
+            evidence = manifest.get("model_evidence_artifact") or {}
+            artifact = manifest.get("artifact") or {}
+            if (
+                original.get("schema") != "tgnet_original_face_labels/v1"
+                or original.get("source_mesh_sha256") != source_sha
+                or evidence.get("schema") != "tgnet_native_soft_evidence/v1"
+                or evidence.get("source_mesh_sha256") != source_sha
+                or artifact.get("source_mesh_sha256") != source_sha
+            ):
+                continue
+            directory = manifest_path.parent.resolve()
+            original_path = Path(str(original["path"]))
+            evidence_path = Path(str(evidence["path"]))
+            prior_log = Path(str(artifact["inference_log"]))
+            if any(path.resolve().parent != directory for path in (original_path, evidence_path, prior_log)):
+                continue
+            if (
+                sha256_file(original_path) != original.get("sha256")
+                or sha256_file(evidence_path) != evidence.get("sha256")
+                or not _runner_report(prior_log)
+            ):
+                continue
+            with np.load(original_path, allow_pickle=False) as labels, np.load(
+                evidence_path, allow_pickle=False
+            ) as native:
+                if not REQUIRED_NATIVE_EVIDENCE.issubset(native.files):
+                    continue
+                corner_semantic = np.asarray(labels["corner_semantic_labels"])
+                corner_instance = np.asarray(labels["corner_instance_labels"])
+                if corner_semantic.shape != (source_face_count * 3,) or corner_instance.shape != (
+                    source_face_count * 3,
+                ):
+                    continue
+                arrays = {
+                    "corner_semantic": corner_semantic,
+                    "corner_instance": corner_instance,
+                    **{f"evidence__{key}": np.asarray(native[key]) for key in native.files},
+                }
+                if any(value.dtype == object or not np.isfinite(value).all() for value in arrays.values()):
+                    continue
+                np.savez_compressed(prediction_path, **arrays)
+            shutil.copyfile(prior_log, log_path)
+            return {
+                "source_case_id": manifest_path.parent.parent.name,
+                "source_run_id": manifest.get("run_id"),
+                "source_manifest_sha256": sha256_file(manifest_path),
+                "binding": "exact_source_sha256_prepared_obj_sha256_model_revision_checkpoint_bundle",
+            }
+        except (OSError, KeyError, ValueError, TypeError):
+            prediction_path.unlink(missing_ok=True)
+            log_path.unlink(missing_ok=True)
+            continue
+    return None
 
 
 def _runner_report(log_path: Path) -> dict:

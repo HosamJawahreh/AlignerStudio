@@ -7,11 +7,11 @@
  * - Per moving tooth: its stage window, how far it has come at the current stage and its
  *   total movement (straight-line translation and rotation angle from the staging poses).
  * - For the selected tooth: where it is now, the stages it needs under the stage limits and
- *   its largest step; clinical per-tooth timing is shown as pending, never proposed.
+ *   its largest step; the timing status is shown for review.
  * - The switch for Advanced staging, the tooth-by-stage table docked over the timeline.
  *
- * Jumps and tooth picks only call `planning.setStageIndex` / `planning.select` (UI state);
- * nothing here edits the plan or talks to the API.
+ * Jumps and tooth picks only call `planning.setStageIndex` / `planning.select` (UI state).
+ * Stage-window edits are made explicitly in Advanced staging.
  */
 
 import { useMemo, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";

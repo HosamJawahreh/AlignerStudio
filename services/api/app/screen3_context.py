@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import struct
 import threading
+import uuid
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -101,6 +103,88 @@ class ArchContext:
 _CACHE: OrderedDict[tuple[str, ...], ArchContext] = OrderedDict()
 _CACHE_SIZE = 4
 _lock = threading.Lock()
+
+
+def _prepared_context_key(session: Any, arch: str) -> str:
+    from engines.reconstruction import gingiva_presentation as gp
+
+    binding = ((session.source or {}).get("bindings") or {}).get(arch) or {}
+    payload = {
+        "preparation_schema": 4,
+        "gingiva_presentation_version": gp.ALGORITHM_VERSION,
+        "session_id": session.session_id,
+        "arch": arch,
+        "source_scan_sha256": binding.get("source_scan_sha256"),
+        "crowns": sorted(
+            (ref, record["crown_binding_sha256"])
+            for ref, record in session.crowns.items()
+            if record.get("arch") == arch
+        ),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def _prepared_context_paths(session: Any, arch: str) -> tuple[Path, Path]:
+    root = resource_path("data", "screen3_prepared_context") / session.case_id
+    stem = _prepared_context_key(session, arch)
+    return root / f"{stem}.json", root / f"{stem}.bin"
+
+
+def load_prepared_context(session: Any, arch: str) -> ArchContext | None:
+    """Read only the revision-bound presentation artifact prepared in Screen 2."""
+    metadata_path, binary_path = _prepared_context_paths(session, arch)
+    if not metadata_path.is_file() or not binary_path.is_file():
+        return None
+    try:
+        metadata = json.loads(metadata_path.read_text())
+        data = binary_path.read_bytes()
+        if metadata.get("key") != _prepared_context_key(session, arch):
+            return None
+        if hashlib.sha256(data).hexdigest() != metadata.get("sha256"):
+            return None
+        if metadata.get("arch") != arch:
+            return None
+        return ArchContext(
+            arch=arch,
+            data=data,
+            sha256=metadata["sha256"],
+            vertex_count=int(metadata["vertex_count"]),
+            face_count=int(metadata["face_count"]),
+            source_scan_sha256=metadata["source_scan_sha256"],
+            crown_face_count=int(metadata["crown_face_count"]),
+            unmatched_crown_faces=int(metadata["unmatched_crown_faces"]),
+            method=metadata["method"],
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def store_prepared_context(session: Any, context: ArchContext) -> None:
+    """Atomically publish Screen 2's completed context for a lightweight Screen 3 read."""
+    metadata_path, binary_path = _prepared_context_paths(session, context.arch)
+    metadata_path.parent.mkdir(parents=True, exist_ok=True)
+    metadata = {
+        "key": _prepared_context_key(session, context.arch),
+        "arch": context.arch,
+        "sha256": context.sha256,
+        "vertex_count": context.vertex_count,
+        "face_count": context.face_count,
+        "source_scan_sha256": context.source_scan_sha256,
+        "crown_face_count": context.crown_face_count,
+        "unmatched_crown_faces": context.unmatched_crown_faces,
+        "method": context.method,
+    }
+    token = f"{os.getpid()}.{uuid.uuid4().hex}"
+    binary_tmp = binary_path.with_suffix(f".{token}.tmp")
+    metadata_tmp = metadata_path.with_suffix(f".{token}.tmp")
+    try:
+        binary_tmp.write_bytes(context.data)
+        os.replace(binary_tmp, binary_path)
+        metadata_tmp.write_text(json.dumps(metadata, sort_keys=True))
+        os.replace(metadata_tmp, metadata_path)
+    finally:
+        binary_tmp.unlink(missing_ok=True)
+        metadata_tmp.unlink(missing_ok=True)
 
 
 def _triangle_keys(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
@@ -189,15 +273,15 @@ def _repair_planning_context(vertices: np.ndarray, faces: np.ndarray) -> tuple[n
             except Exception:  # noqa: BLE001 - fill is optional presentation repair
                 pass
             part.merge_vertices(digits_vertex=6)
-            part.remove_degenerate_faces()
-            part.remove_duplicate_faces()
+            part.update_faces(part.nondegenerate_faces())
+            part.update_faces(part.unique_faces())
             part.remove_unreferenced_vertices()
             part.fix_normals()
             repaired.append(part)
         combined = trimesh.util.concatenate(repaired)
         combined.merge_vertices(digits_vertex=6)
-        combined.remove_degenerate_faces()
-        combined.remove_duplicate_faces()
+        combined.update_faces(combined.nondegenerate_faces())
+        combined.update_faces(combined.unique_faces())
         combined.remove_unreferenced_vertices()
         combined.fix_normals()
         return (
@@ -206,6 +290,43 @@ def _repair_planning_context(vertices: np.ndarray, faces: np.ndarray) -> tuple[n
         )
     except Exception:  # noqa: BLE001 - the source-minus-crown context remains usable
         return vertices, faces
+
+
+def _soften_base_transition(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    crown_vertices: np.ndarray,
+) -> np.ndarray:
+    """Soften only the distant presentation base; freeze the cervical tooth neighborhood."""
+    if len(vertices) == 0 or len(faces) == 0 or len(crown_vertices) == 0:
+        return vertices
+    try:
+        from scipy.spatial import cKDTree
+
+        original = np.asarray(vertices, dtype=np.float64)
+        crown_points = np.unique(np.asarray(crown_vertices, dtype=np.float32), axis=0)
+        distance, _ = cKDTree(crown_points).query(original, workers=-1)
+        movable = distance > 2.0
+        if not movable.any():
+            return vertices
+        edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
+        sources = np.concatenate((edges[:, 0], edges[:, 1]))
+        targets = np.concatenate((edges[:, 1], edges[:, 0]))
+        degree = np.bincount(sources, minlength=len(original)).astype(np.float64)
+        degree[degree == 0] = 1
+        current = original.copy()
+        for strength in (0.4, -0.42, 0.4, -0.42):
+            neighbor_sum = np.zeros_like(current)
+            np.add.at(neighbor_sum, sources, current[targets])
+            mean = neighbor_sum / degree[:, None]
+            current[movable] += strength * (mean[movable] - current[movable])
+        motion = current - original
+        length = np.linalg.norm(motion, axis=1)
+        scale = np.minimum(1.0, 0.35 / np.maximum(length, 1e-12))
+        current[movable] = original[movable] + motion[movable] * scale[movable, None]
+        return current
+    except Exception:  # noqa: BLE001 - presentation remains usable without smoothing
+        return vertices
 
 
 def _closed_boundary_loop(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
@@ -1139,6 +1260,12 @@ def _context(
     unmatched: int,
 ) -> ArchContext:
     repaired_vertices, repaired_faces = _repair_planning_context(vertices, faces[keep])
+    if method == VERIFY_BASE_METHOD and (~keep).any():
+        repaired_vertices = _soften_base_transition(
+            repaired_vertices,
+            repaired_faces,
+            vertices[faces[~keep]].reshape(-1, 3),
+        )
     data, vertex_count, face_count = _encode(repaired_vertices, repaired_faces)
     return ArchContext(
         arch=arch,
@@ -1211,19 +1338,20 @@ def _patient_gingiva_context(case_id: str, arch: str, source_sha: str) -> ArchCo
     import json
 
     record_path = resource_path("data", "automatic_reconstruction") / case_id / f"{arch}.json"
-    mesh_path = (
-        resource_path("data", "automatic_reconstruction")
-        / case_id
-        / f"{arch}.patient-gingiva.npz"
-    )
-    if not record_path.is_file() or not mesh_path.is_file():
+    if not record_path.is_file():
         return None
     try:
         record = json.loads(record_path.read_text())
     except Exception:
         return None
     artifact = ((record.get("artifacts") or {}).get("patient_gingiva") or {})
-    if artifact.get("state") != "ready" or artifact.get("file") != mesh_path.name:
+    filename = artifact.get("file")
+    if (artifact.get("state") != "ready" or not isinstance(filename, str)
+            or Path(filename).name != filename or not filename.startswith(f"{arch}.")
+            or not filename.endswith(".patient-gingiva.npz")):
+        return None
+    mesh_path = record_path.parent / filename
+    if not mesh_path.is_file():
         return None
     if hashlib.sha256(mesh_path.read_bytes()).hexdigest() != artifact.get("sha256"):
         return None
@@ -1257,6 +1385,7 @@ def arch_context(
     crowns: CrownStore,
     upload_path: Callable[[str, str], Path],
     verify_base: VerifyBaseSource | None = None,
+    strict_prepared: bool = False,
 ) -> ArchContext:
     """Context of one arch of a session, verified against its source binding (cached)."""
     bindings = (session.source or {}).get("bindings") or {}
@@ -1279,6 +1408,8 @@ def arch_context(
             from_base = _verify_base_context(session, arch, source_sha, records, crowns, verify_base)
             if from_base is not None:
                 return from_base
+            if strict_prepared:
+                raise ContextUnavailable("prepared_verify_base_unavailable_or_mismatched")
             patient = _patient_gingiva_context(session.case_id, arch, source_sha)
             if patient is not None:
                 return patient
@@ -1308,6 +1439,8 @@ def arch_context(
         raise
     except Exception:
         pass
+    if strict_prepared:
+        raise ContextUnavailable("prepared_verify_base_unavailable_or_mismatched")
     key = (CONTEXT_METHOD, arch, source_sha, *(digest for _, digest in records))
     cached = _cached(key)
     if cached is not None:

@@ -4,7 +4,13 @@
  */
 
 import type { DofField } from "./movement";
-import type { ConventionConfig, ToothRef, ToothView } from "./types";
+import {
+  archIdentityDerived,
+  displayableFdi,
+  isFdiForArch,
+  type CaseToothIdentity,
+} from "../workspace/toothIdentity";
+import type { Arch, ConventionConfig, ToothRef, ToothView } from "./types";
 
 const TOOTH_NAMES: Record<number, string> = {
   1: "central incisor",
@@ -40,6 +46,13 @@ export function toothNumber(
   return fallbackLabel(tooth?.tooth_ref ?? toothRef ?? "");
 }
 
+/** Compact, explicit FDI text for on-tooth badges; non-FDI fallbacks are not shown. */
+export function fdiBadgeText(label: string | undefined): string | null {
+  const match = /^([1-4][1-8])(?: \(review\))?$/.exec(label ?? "");
+  if (!match) return null;
+  return match[1];
+}
+
 export function toothName(fdi: number | null | undefined): string | null {
   if (fdi == null) return null;
   const quadrant = QUADRANT_NAMES[Math.floor(fdi / 10)];
@@ -59,11 +72,54 @@ export function chartOrder(
   return quadrant === 1 || quadrant === 4 ? 10 - position : 10 + position;
 }
 
+function canonicalIdentityToothRef(toothRef: string, arch: Arch): string | null {
+  const match = /^(?:tgnet:)?(upper|lower):instance:([1-9]\d*)$/.exec(toothRef);
+  if (!match || match[1] !== arch) return null;
+  return `${arch}:instance:${match[2]}`;
+}
+
 /** Labels for a map lookup of every tooth in the plan, by `tooth_ref`. */
 export function toothLabels(
-  teeth: readonly Pick<ToothView, "tooth_ref" | "accepted_fdi" | "demo_label">[] | null | undefined,
+  teeth:
+    | readonly Pick<ToothView, "tooth_ref" | "arch" | "accepted_fdi" | "demo_label">[]
+    | null
+    | undefined,
+  identity: CaseToothIdentity | null = null,
+  sourceScanSha256ByArch: Partial<Record<Arch, string>> = {},
 ): Map<ToothRef, string> {
-  return new Map((teeth ?? []).map((tooth) => [tooth.tooth_ref, toothNumber(tooth)]));
+  return new Map(
+    (teeth ?? []).map((tooth) => {
+      const payload = identity?.byArch[tooth.arch];
+      const sourceSha256 = sourceScanSha256ByArch[tooth.arch];
+      const record =
+        sourceSha256 !== undefined &&
+        payload &&
+        archIdentityDerived(payload, tooth.arch) &&
+        payload.source_mesh_sha256 === sourceSha256
+          ? payload.records?.find(
+            (item) =>
+            canonicalIdentityToothRef(item.tooth_instance_id, tooth.arch) ===
+              tooth.tooth_ref &&
+            item.arch === tooth.arch,
+          )
+          : undefined;
+      const verifiedFdi = record ? displayableFdi(record, tooth.arch) : null;
+      const reviewFdi =
+        record?.identity_state === "requires_review" &&
+        isFdiForArch(record.fdi_candidate, tooth.arch)
+          ? record.fdi_candidate
+          : null;
+      const label =
+        tooth.accepted_fdi != null
+          ? toothNumber(tooth)
+          : verifiedFdi != null
+            ? String(verifiedFdi)
+            : reviewFdi != null
+              ? `${reviewFdi} (review)`
+              : toothNumber(tooth);
+      return [tooth.tooth_ref, label];
+    }),
+  );
 }
 
 export interface DofPresentation {

@@ -7,7 +7,31 @@ export interface Screen3PresentationBase {
   faces: readonly [number, number, number][];
 }
 
-/** Append a closed Screen 2 preview base after the scan context for distinct rendering. */
+export interface ArchPresentationContextResolution {
+  geometry: ArchContextGeometry | null;
+  previewUsed: boolean;
+  invalid: boolean;
+}
+
+/** Prefer source-bound Verify Teeth geometry; use the preview only as a fallback. */
+export function resolveArchPresentationContext(
+  context: ArchContextGeometry | null,
+  base: Screen3PresentationBase | undefined,
+): ArchPresentationContextResolution {
+  if (context) return { geometry: context, previewUsed: false, invalid: false };
+  if (!base) return { geometry: null, previewUsed: false, invalid: false };
+  try {
+    return {
+      geometry: appendPresentationBase(null, base),
+      previewUsed: true,
+      invalid: false,
+    };
+  } catch {
+    return { geometry: null, previewUsed: false, invalid: true };
+  }
+}
+
+/** Append the closed Screen 2 preview base to the same presentation surface as the scan context. */
 export function appendPresentationBase(
   context: ArchContextGeometry | null,
   base: Screen3PresentationBase,
@@ -39,7 +63,6 @@ export function appendPresentationBase(
     positionOffset += 3;
   }
 
-  const baseFaceStart = source.index.length / 3;
   const index = new Uint32Array(source.index.length + base.faces.length * 3);
   index.set(source.index);
   let indexOffset = source.index.length;
@@ -52,5 +75,5 @@ export function appendPresentationBase(
     indexOffset += 3;
   }
 
-  return { ...source, positions, index, baseFaceStart };
+  return { ...source, positions, index };
 }

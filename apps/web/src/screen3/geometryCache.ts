@@ -306,20 +306,26 @@ export class GeometryCache {
     };
     const resolved = new Map<ToothRef, CrownGeometry>();
     const missing: ManifestCrown[] = [];
-    for (const crown of manifest.crowns) {
-      const hit = this.memoryHit(crown);
-      if (hit) {
-        resolved.set(crown.tooth_ref, hit);
-        stats.fromMemory += 1;
-        continue;
+    const cached = await Promise.all(
+      manifest.crowns.map(async (crown) => {
+        const memory = this.memoryHit(crown);
+        if (memory) return { crown, geometry: memory, source: "memory" as const };
+        const persistent = await this.persistentHit(crown);
+        return {
+          crown,
+          geometry: persistent,
+          source: persistent ? ("persistent" as const) : ("missing" as const),
+        };
+      }),
+    );
+    for (const entry of cached) {
+      if (entry.geometry) {
+        resolved.set(entry.crown.tooth_ref, entry.geometry);
+        if (entry.source === "memory") stats.fromMemory += 1;
+        else stats.fromPersistent += 1;
+      } else {
+        missing.push(entry.crown);
       }
-      const stored = await this.persistentHit(crown);
-      if (stored) {
-        resolved.set(crown.tooth_ref, stored);
-        stats.fromPersistent += 1;
-        continue;
-      }
-      missing.push(crown);
     }
     if (missing.length > 0) {
       const blob = await source.getGeometryBlob(manifest);
@@ -339,14 +345,19 @@ export class GeometryCache {
         });
       }
       const bytes = new Uint8Array(blob);
-      for (const crown of missing) {
-        const segment = bytes.subarray(crown.byte_offset, crown.byte_offset + crown.byte_length);
-        const geometry = await verifiedSegment(crown, segment);
+      const downloaded = await Promise.all(
+        missing.map(async (crown) => {
+          const segment = bytes.subarray(crown.byte_offset, crown.byte_offset + crown.byte_length);
+          const geometry = await verifiedSegment(crown, segment);
+          return { crown, segment, geometry };
+        }),
+      );
+      for (const { crown, geometry } of downloaded) {
         this.remember(geometry);
-        await this.store(geometry, segment);
         resolved.set(crown.tooth_ref, geometry);
         stats.fromNetwork += 1;
       }
+      await Promise.all(downloaded.map(({ geometry, segment }) => this.store(geometry, segment)));
       await this.prunePersistent();
     }
     const crowns = new Map<ToothRef, CrownGeometry>();

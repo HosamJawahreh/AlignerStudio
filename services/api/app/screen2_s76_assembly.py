@@ -25,6 +25,7 @@ from engines.reconstruction.arch_assembly import (
     TOOTH,
     TRANSITION,
     UNCERTAIN,
+    _arch_axes,
     build_arch,
 )
 from engines.reconstruction.gingiva_presentation import to_mesh
@@ -33,7 +34,10 @@ from engines.reconstruction.mesh_integrity import audit_mesh, binary_stl_roundtr
 from app.automatic_reconstruction import mesh_path
 
 ALGORITHM = "screen2_crown_constrained_scan_assembly"
-ALGORITHM_VERSION = "7.6.0"
+ALGORITHM_VERSION = "7.6.3"
+BASE_WALL_TO_CROWN_RATIO = 0.8
+BASE_WALL_MIN_MM = 4.0
+BASE_WALL_MAX_MM = 6.0
 REGIONS = {
     "tooth": TOOTH,
     "observed_gingiva": OBSERVED,
@@ -83,6 +87,30 @@ def _index_binary_stl(payload: bytes) -> tuple[np.ndarray, np.ndarray]:
             raise S76AssemblyInputError(f"STL round-trip produced a degenerate triangle {face_id}.")
         faces.append(tuple(face))
     return np.asarray(vertices, dtype=np.float64), np.asarray(faces, dtype=np.int64)
+
+
+def _crown_relative_wall_depth(
+    vertices: np.ndarray,
+    faces: np.ndarray,
+    instances: np.ndarray,
+    semantic: np.ndarray,
+) -> tuple[float, float]:
+    """Size the presentation wall from this arch instead of a fixed tall cylinder."""
+    tooth = np.where((semantic > 0) & (instances > 0), instances, 0)
+    gum = (semantic == 0) & (instances == 0)
+    normal, _ = _arch_axes(vertices, faces, tooth, gum)
+    crown_heights = []
+    for instance in np.unique(tooth[tooth > 0]):
+        points = vertices[np.unique(faces[tooth == instance])]
+        axial = points @ normal
+        crown_heights.append(float(np.percentile(axial, 95) - np.percentile(axial, 5)))
+    if not crown_heights:
+        raise S76AssemblyInputError("No crowns are available to size the scan base.")
+    median_height = float(np.median(crown_heights))
+    depth = float(np.clip(
+        BASE_WALL_TO_CROWN_RATIO * median_height, BASE_WALL_MIN_MM, BASE_WALL_MAX_MM
+    ))
+    return depth, median_height
 
 
 def _geometry_checks(
@@ -230,18 +258,20 @@ def _geometry_checks(
     }
 
 
-def _patient_gingiva_artifact(case_id, arch, vertices, faces, instances, semantic, source_sha256, label_sha256):
+def _patient_gingiva_artifact(case_id, arch, vertices, faces, instances, semantic, source_sha256, label_sha256, excluded_ref=None):
     """Persist the neck-protected presentation gingiva. A failure is recorded, not hidden."""
     from app.automatic_reconstruction import store_dir
     from engines.reconstruction.patient_gingiva import METHOD, build_patient_gingiva
 
-    path = store_dir(case_id) / f"{arch}.patient-gingiva.npz"
+    effective_key = _sha_bytes(f"{label_sha256}:{excluded_ref or ''}".encode())[:20]
+    path = store_dir(case_id) / f"{arch}.{effective_key}.patient-gingiva.npz"
     try:
         if path.is_file():
             with np.load(path, allow_pickle=False) as existing:
                 if (
                     str(existing["source_scan_sha256"].item()) == source_sha256
                     and str(existing["source_label_sha256"].item()) == label_sha256
+                    and str(existing["excluded_tooth_ref"].item()) == (excluded_ref or "")
                     and str(existing["method"].item()) == METHOD
                 ):
                     return {
@@ -262,6 +292,7 @@ def _patient_gingiva_artifact(case_id, arch, vertices, faces, instances, semanti
         faces=np.asarray(built.faces, dtype=np.int64),
         source_scan_sha256=np.asarray(source_sha256),
         source_label_sha256=np.asarray(label_sha256),
+        excluded_tooth_ref=np.asarray(excluded_ref or ""),
         method=np.asarray(METHOD),
         tooth_deviation_mm=np.asarray(built.report["tooth_deviation_mm"]),
         cervical_band_deviation_mm=np.asarray(built.report["cervical_band_deviation_mm"]),
@@ -327,15 +358,55 @@ def build_s76_arch_result(
         or not np.array_equal(source_face_ids, np.arange(len(faces), dtype=np.int64))
     ):
         raise S76AssemblyInputError("TGNet face labels do not match the uploaded STL face order.")
+    from app.confirmed_dentition import current as current_dentition
+
+    confirmed = current_dentition(case_id, {arch: {"binding": {
+        "source_scan_sha256": source_sha256,
+        "segmentation_artifact_sha256": str(artifact["sha256"]),
+        "identity_artifact_sha256": identity_sha256,
+    }}}).get(arch)
+    excluded_ref = confirmed.get("excluded_tooth_ref") if confirmed else None
+    excluded_instance = None
+    if excluded_ref is not None:
+        prefix = f"tgnet:{arch}:instance:"
+        if not isinstance(excluded_ref, str) or not excluded_ref.startswith(prefix):
+            raise S76AssemblyInputError("Confirmed excluded region is not a TGNet instance.")
+        try:
+            excluded_instance = int(excluded_ref[len(prefix):])
+        except ValueError as exc:
+            raise S76AssemblyInputError("Confirmed excluded instance is invalid.") from exc
+        if excluded_instance <= 0 or not np.any(instances == excluded_instance):
+            raise S76AssemblyInputError("Confirmed excluded instance is absent from frozen labels.")
+    effective_instances = instances.copy()
+    effective_semantic = semantic.copy()
+    keep = np.ones(len(faces), dtype=bool)
+    if excluded_instance is not None:
+        keep = instances != excluded_instance
+        effective_instances[~keep] = 0
+        effective_semantic[~keep] = -1
+    kept_source_ids = np.flatnonzero(keep)
     if identity.get("state") != "derived" or identity.get("arch") != arch:
         raise S76AssemblyInputError("Derived tooth identity does not match this arch.")
     parameters = parameters or {}
-    depth = float(parameters.get("depth_mm", 8.0))
+    reference_depth, median_crown_height = _crown_relative_wall_depth(
+        vertices, faces[keep], instances[keep], semantic[keep]
+    )
+    depth = float(parameters.get("depth_mm", reference_depth))
     band = float(parameters.get("tooth_support_band_mm", 3.4))
     assembly = build_arch(
-        vertices, faces, instances, semantic, arch=arch, depth=depth, tissue_band=band,
+        vertices, faces[keep], instances[keep], semantic[keep], arch=arch, depth=depth, tissue_band=band,
         source_sha256=source_sha256,
     )
+    if excluded_instance is not None:
+        mapped = assembly.source_faces >= 0
+        assembly.source_faces[mapped] = kept_source_ids[assembly.source_faces[mapped]]
+        if assembly.gingiva_design is not None:
+            design_ids = assembly.gingiva_design["face_source_ids"]
+            valid_design_ids = design_ids >= 0
+            design_ids[valid_design_ids] = kept_source_ids[design_ids[valid_design_ids]]
+        assembly.report["source_faces_total"] = len(faces)
+        assembly.report["confirmed_excluded_instance"] = excluded_ref
+        assembly.report["confirmed_excluded_source_faces"] = int((~keep).sum())
     design_artifact = None
     if assembly.gingiva_design is not None:
         design_path = mesh_path(
@@ -370,8 +441,8 @@ def build_s76_arch_result(
         assembly.faces,
         source_vertices=vertices,
         source_faces=faces,
-        instances=instances,
-        semantic=semantic,
+        instances=effective_instances,
+        semantic=effective_semantic,
         source_face_ids=output_source_faces,
         regions=output_regions,
         assembly_report=assembly.report,
@@ -440,8 +511,8 @@ def build_s76_arch_result(
         temporary_lineage.replace(lineage_path)
     export_seconds = time.perf_counter() - export_started
 
-    tooth_count = len(segmentation_result.get("tooth_instances") or [])
-    input_teeth = int(np.unique(instances[(instances > 0) & (semantic > 0)]).size)
+    input_teeth = int(np.unique(effective_instances[(effective_instances > 0) & (effective_semantic > 0)]).size)
+    tooth_count = input_teeth
     validation_checks = {
         "source_sha_matches": True,
         "teeth_present": input_teeth > 0,
@@ -513,7 +584,8 @@ def build_s76_arch_result(
             "geometry_report": checks,
             "designed_gingiva": design_artifact,
             "patient_gingiva": _patient_gingiva_artifact(
-                case_id, arch, vertices, faces, instances, semantic, source_sha256, str(artifact["sha256"])
+                case_id, arch, vertices, faces, effective_instances, effective_semantic,
+                source_sha256, str(artifact["sha256"]), excluded_ref,
             ),
         },
         "provenance": {
@@ -534,6 +606,9 @@ def build_s76_arch_result(
             },
             "parameters": {
                 "depth_mm": depth,
+                "default_depth_policy": "0.8 times median 5th-to-95th percentile crown axial span, clamped to 4-6 mm",
+                "median_crown_axial_span_mm": median_crown_height,
+                "default_depth_mm": reference_depth,
                 "tooth_support_band_mm": band,
                 "tooth_clearance_policy": "original indexed tooth faces frozen and source exact",
                 "meshlib_self_intersection_method": (
@@ -549,7 +624,11 @@ def build_s76_arch_result(
             "source_exclusion": {
                 "count": int(len(excluded_ids)),
                 "source_face_ids_sha256": _sha_bytes(excluded_ids.astype("<i8").tobytes()),
-                "reason": "outside tooth-support band or detached soft-tissue-only component",
+                "reason": (
+                    "doctor-confirmed excluded fragment plus outside tooth-support band or detached soft-tissue-only component"
+                    if excluded_ref else "outside tooth-support band or detached soft-tissue-only component"
+                ),
+                "confirmed_excluded_tooth_ref": excluded_ref,
                 "ids_artifact": lineage_path.name,
             },
             "segmentation": {
@@ -557,6 +636,8 @@ def build_s76_arch_result(
                 "source_mesh_sha256": source_sha256,
                 "backend": "toothgroupnet",
                 "tooth_count": tooth_count,
+                "confirmed_excluded_instance": excluded_ref,
+                "confirmed_dentition_sha256": dependencies.get("confirmed_dentition_sha256"),
             },
             "identity": {
                 "state": identity.get("state"),
@@ -569,6 +650,7 @@ def build_s76_arch_result(
                 "process_peak_rss_bytes": peak_rss,
                 "process_peak_rss_start_bytes": peak_before,
                 "cpu": "CPU MeshLib/libigl pipeline",
+                "collision_repair": assembly.report["repair"],
             },
         },
         "stages": [

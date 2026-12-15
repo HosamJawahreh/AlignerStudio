@@ -38,7 +38,7 @@ from app.reconstruction_store import reconstruction_root
 SCHEMA = "automatic_reconstruction/v2"
 METHOD = "screen2_rebuild_scans"
 METHOD_VERSION = "2.0.0"
-S76_PIPELINE_VERSION = "7.6.0"
+S76_PIPELINE_VERSION = "7.6.3"
 STAGES: tuple[str, ...] = ("boundaries", "transitions", "gingiva", "base", "validating")
 TRUTH_CLASSIFICATION = "PRESENTATION_ONLY"
 _SELF_INTERSECTION_TOLERANCE = 0  # derived teeth may not add self-intersections over the crown
@@ -102,7 +102,7 @@ def dependencies(
     case_id: str, arch: str, upload_path: Path, artifact: dict[str, Any]
 ) -> dict[str, Any]:
     """Identity of every input; any change makes an existing rebuild STALE."""
-    from app import segmentation_runs, tooth_identity
+    from app import confirmed_dentition, segmentation_runs, tooth_identity
 
     upload_sha = _upload_sha(upload_path)
     run = segmentation_runs.load_run(case_id, arch, upload_sha)
@@ -115,6 +115,7 @@ def dependencies(
         "segmentation_source_sha256": run.get("source_mesh_sha256"),
         "segmentation_artifact_sha256": _file_sha(segmentation_runs._record_path(case_id, arch)),
         "identity_artifact_sha256": tooth_identity.identity_artifact_sha256(case_id, arch),
+        "confirmed_dentition_sha256": _file_sha(confirmed_dentition._path(case_id)),
     }
 
 

@@ -16,7 +16,8 @@ export type VerifyToothStatus =
   | "not_available"
   | "doctor_override"
   | "doctor_confirmed"
-  | "missing";
+  | "missing"
+  | "excluded_fragment";
 
 export type VerifyDecisionKind = "doctor_override" | "doctor_confirmed" | "missing";
 /** `undo` restores the doctor's previous state for the tooth; `clear` returns to the model proposal. */
@@ -94,6 +95,7 @@ export interface VerifyReview {
   bindings: Partial<Record<ReconArch, VerifyReviewBinding>>;
   teeth: VerifyReviewTooth[];
   absent_fdi?: Partial<Record<ReconArch, number[]>>;
+  excluded_tooth_refs?: Partial<Record<ReconArch, string>>;
   summary: Partial<Record<ReconArch, Record<string, number>>>;
   gate: { passed: boolean; blockers: VerifyReviewBlocker[] };
   /** Read-only automated checks; findings are not doctor decisions. */
@@ -119,6 +121,15 @@ export interface AutomaticReviewDraft {
   bindings: Partial<Record<ReconArch, VerifyReviewBinding>>;
   acceptance: null;
   planning_ready: true;
+  absent_fdi?: Partial<Record<ReconArch, number[]>>;
+  excluded_tooth_refs?: Partial<Record<ReconArch, string>>;
+  review_required?: {
+    code: string;
+    arch?: ReconArch;
+    tooth_ref?: string;
+    segmented_instances?: number;
+    available_positions?: number;
+  }[];
 }
 
 const ARCHES: readonly ReconArch[] = ["upper", "lower"];
@@ -166,6 +177,7 @@ export function suggestedMissingPositions(
   const ordered = review.teeth
     .filter((tooth) =>
       tooth.arch === arch &&
+      tooth.status !== "excluded_fragment" &&
       ["verified", "doctor_confirmed", "doctor_override"].includes(tooth.status),
     )
     .sort((a, b) => (a.sequence_index ?? Number.MAX_SAFE_INTEGER) - (b.sequence_index ?? Number.MAX_SAFE_INTEGER));
@@ -227,6 +239,8 @@ export function verifyToothLabel(tooth: VerifyReviewTooth): VerifyToothLabel {
       return tooth.fdi !== null ? { text: String(tooth.fdi), state: "doctor" } : { text: "?", state: "review" };
     case "missing":
       return { text: "\u00d7", state: "missing" };
+    case "excluded_fragment":
+      return { text: "\u00d7", state: "missing" };
     case "requires_review":
       return { text: tooth.proposed_fdi !== null ? `${tooth.proposed_fdi}?` : "?", state: "review" };
     default:
@@ -241,6 +255,7 @@ export const VERIFY_STATUS_LABEL: Record<VerifyToothStatus, string> = {
   doctor_override: "Changed by doctor",
   doctor_confirmed: "Confirmed by doctor",
   missing: "Missing",
+  excluded_fragment: "Excluded scan fragment",
 };
 
 const REVIEW_STATE_LABEL: Record<VerifyToothStatus, string> = {
@@ -250,6 +265,7 @@ const REVIEW_STATE_LABEL: Record<VerifyToothStatus, string> = {
   doctor_override: "Doctor decision",
   doctor_confirmed: "Doctor decision",
   missing: "Marked missing by doctor",
+  excluded_fragment: "Excluded scan fragment by doctor review",
 };
 
 const REASON_COPY: Record<string, string> = {
@@ -346,7 +362,7 @@ export interface ArchNumbering {
 /** Per-arch rows in arch order, with "numbered / total" (missing teeth excluded from total). */
 export function archNumbering(review: VerifyReview): ArchNumbering[] {
   return ARCHES.filter((arch) => review.teeth.some((t) => t.arch === arch)).map((arch) => {
-    const teeth = review.teeth.filter((t) => t.arch === arch);
+    const teeth = review.teeth.filter((t) => t.arch === arch && t.status !== "excluded_fragment");
     const present = teeth.filter((t) => t.status !== "missing");
     return {
       arch,
@@ -408,6 +424,8 @@ export function decisionErrorText(code: string | null): string {
       return "The numbering changed. Review it again before accepting.";
     case "gate_blocked":
       return "Resolve the open review items before accepting.";
+    case "invalid_confirmation_targets":
+      return "The current 46–48 proposals changed. Refresh the numbering and confirm again.";
     default:
       return "The change could not be saved. Try again.";
   }

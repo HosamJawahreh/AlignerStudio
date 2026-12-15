@@ -50,7 +50,7 @@ export interface ToothStaging {
   setsLength: boolean;
 }
 
-/** How the server schedules the teeth; per-tooth clinical timing is not authored yet. */
+/** How the server schedules the teeth, including any authored per-tooth stage windows. */
 export interface StagingTiming {
   mode: string | null;
   status: string | null;

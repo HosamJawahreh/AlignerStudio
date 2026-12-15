@@ -34,6 +34,7 @@ import {
 } from "../../viewer/workspace/sceneHierarchy";
 import { toothVisualStyle, type ToothVisualStyle } from "../../viewer/workspace/selectionVisuals";
 import { experimentalDisplayCapFor } from "../crownTopology";
+import { fdiBadgeText } from "../clinicalText";
 import type { CrownGeometry } from "../geometryCache";
 import { poseMatrix, type Mat4, type Quat, type Vec3 } from "../rigidPose";
 import type { Arch, StagingDocument, ToothRef, ToothRole, ToothView } from "../types";
@@ -186,11 +187,91 @@ interface ToothNode {
   ghost: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   displayCap: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null;
   ghostDisplayCap: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null;
+  toothNumberLabel: THREE.Sprite | null;
+  toothNumberLabelText: string | null;
   slot: number;
   preview: boolean;
 }
 
 type BvhGeometry = THREE.BufferGeometry & { boundsTree?: unknown };
+
+interface ToothLabelAnchorScratch {
+  raycaster: THREE.Raycaster;
+  localCenter: THREE.Vector3;
+  worldCenter: THREE.Vector3;
+  cameraPosition: THREE.Vector3;
+  direction: THREE.Vector3;
+  hitPoint: THREE.Vector3;
+  localAnchor: THREE.Vector3;
+  intersections: THREE.Intersection[];
+}
+
+function createToothLabelAnchorScratch(): ToothLabelAnchorScratch {
+  const raycaster = new THREE.Raycaster();
+  // BVH nearest-hit traversal avoids collecting and sorting every crown intersection.
+  (raycaster as THREE.Raycaster & { firstHitOnly: boolean }).firstHitOnly = true;
+  return {
+    raycaster,
+    localCenter: new THREE.Vector3(),
+    worldCenter: new THREE.Vector3(),
+    cameraPosition: new THREE.Vector3(),
+    direction: new THREE.Vector3(),
+    hitPoint: new THREE.Vector3(),
+    localAnchor: new THREE.Vector3(),
+    intersections: [],
+  };
+}
+
+function toothLabelSurfaceAnchor(
+  mesh: THREE.Mesh,
+  camera: THREE.Camera,
+  scratch: ToothLabelAnchorScratch,
+): THREE.Vector3 | null {
+  const geometry = mesh.geometry;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox;
+  if (!bounds) return null;
+
+  mesh.updateWorldMatrix(true, false);
+  camera.updateWorldMatrix(true, false);
+  bounds.getCenter(scratch.localCenter);
+  scratch.worldCenter.copy(scratch.localCenter);
+  mesh.localToWorld(scratch.worldCenter);
+  camera.getWorldPosition(scratch.cameraPosition);
+  scratch.direction.subVectors(scratch.worldCenter, scratch.cameraPosition);
+  if (scratch.direction.lengthSq() < 1e-12) return null;
+  scratch.direction.normalize();
+  scratch.raycaster.set(scratch.cameraPosition, scratch.direction);
+  scratch.intersections.length = 0;
+  scratch.raycaster.intersectObject(mesh, false, scratch.intersections);
+  const surface = scratch.intersections[0];
+  if (!surface) return null;
+
+  scratch.hitPoint.copy(surface.point).addScaledVector(scratch.direction, -0.08);
+  return mesh.worldToLocal(scratch.localAnchor.copy(scratch.hitPoint));
+}
+
+function fastToothLabelAnchor(
+  mesh: THREE.Mesh,
+  camera: THREE.Camera,
+  scratch: ToothLabelAnchorScratch,
+): THREE.Vector3 | null {
+  const geometry = mesh.geometry;
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  const sphere = geometry.boundingSphere;
+  if (!sphere) return null;
+  camera.getWorldPosition(scratch.cameraPosition);
+  mesh.worldToLocal(scratch.cameraPosition);
+  scratch.direction.subVectors(scratch.cameraPosition, sphere.center);
+  if (scratch.direction.lengthSq() < 1e-12) return null;
+  return scratch.localAnchor
+    .copy(sphere.center)
+    .addScaledVector(scratch.direction.normalize(), sphere.radius * 1.01);
+}
+
+export function toothLabelAnchor(mesh: THREE.Mesh, camera: THREE.Camera): THREE.Vector3 | null {
+  return toothLabelSurfaceAnchor(mesh, camera, createToothLabelAnchorScratch());
+}
 
 /**
  * `indirect` keeps the index buffer untouched (the default build reorders triangles in
@@ -211,6 +292,103 @@ function vec3(value: readonly number[]): Vec3 {
 }
 
 function noop(): void {}
+
+function createToothNumberLabel(
+  text: string,
+  geometry: THREE.BufferGeometry,
+  mesh: THREE.Mesh,
+  occluders: () => Iterable<THREE.Mesh>,
+): THREE.Sprite {
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox;
+  if (!bounds) throw new Error("tooth_number_label_bounds_unavailable");
+  const size = bounds.getSize(new THREE.Vector3());
+
+  const canvas = document.createElement("canvas");
+  let context = canvas.getContext("2d");
+  if (!context) throw new Error("tooth_number_label_canvas_unavailable");
+  const font = '400 62px "Times New Roman", serif';
+  context.font = font;
+  const paddingX = 18;
+  const textWidth = Math.ceil(context.measureText(text).width);
+  canvas.width = textWidth + paddingX * 2;
+  canvas.height = 88;
+  context = canvas.getContext("2d");
+  if (!context) throw new Error("tooth_number_label_canvas_unavailable");
+  context.font = font;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillStyle = "#000000";
+  context.fillText(text, canvas.width / 2, canvas.height / 2);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  const badgeHeight = Math.max(
+    1.8,
+    Math.min(3.5, Math.min(size.x, size.y) * 0.55, (size.x * 0.8 * canvas.height) / canvas.width),
+  );
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      toneMapped: false,
+    }),
+  );
+  sprite.renderOrder = 10;
+  sprite.scale.set((canvas.width / canvas.height) * badgeHeight, badgeHeight, 1);
+  bounds.getCenter(sprite.position);
+  const anchorScratch = createToothLabelAnchorScratch();
+  const lastCameraMatrix = new THREE.Matrix4();
+  const lastMeshMatrix = new THREE.Matrix4();
+  const cameraWorld = new THREE.Vector3();
+  const anchorWorld = new THREE.Vector3();
+  const occluderCenter = new THREE.Vector3();
+  const toCenter = new THREE.Vector3();
+  const towardAnchor = new THREE.Vector3();
+  let anchorCached = false;
+  sprite.onBeforeRender = (_renderer, _scene, camera) => {
+    if (!anchorCached || !lastCameraMatrix.equals(camera.matrixWorld) ||
+        !lastMeshMatrix.equals(mesh.matrixWorld)) {
+      const anchor = fastToothLabelAnchor(mesh, camera, anchorScratch);
+      if (!anchor) return;
+      lastCameraMatrix.copy(camera.matrixWorld);
+      lastMeshMatrix.copy(mesh.matrixWorld);
+      anchorCached = true;
+      sprite.position.copy(anchor);
+      sprite.updateMatrix();
+      sprite.updateMatrixWorld(true);
+    }
+    camera.getWorldPosition(cameraWorld);
+    anchorWorld.copy(sprite.position).applyMatrix4(mesh.matrixWorld);
+    towardAnchor.subVectors(anchorWorld, cameraWorld);
+    const anchorDistance = towardAnchor.length();
+    towardAnchor.divideScalar(Math.max(anchorDistance, 1e-9));
+    let hidden = false;
+    for (const other of occluders()) {
+      if (other === mesh || !other.visible) continue;
+      const sphere = other.geometry.boundingSphere;
+      if (!sphere) continue;
+      occluderCenter.copy(sphere.center).applyMatrix4(other.matrixWorld);
+      toCenter.subVectors(occluderCenter, cameraWorld);
+      const along = toCenter.dot(towardAnchor);
+      const radius = sphere.radius * other.matrixWorld.getMaxScaleOnAxis() * 0.7;
+      if (along <= 0 || along >= anchorDistance - radius * 0.2) continue;
+      if (toCenter.lengthSq() - along * along < radius * radius) {
+        hidden = true;
+        break;
+      }
+    }
+    (sprite.material as THREE.SpriteMaterial).opacity = hidden ? 0 : 1;
+  };
+  sprite.raycast = noop;
+  sprite.userData = { role: "tooth-number-label", presentationOnly: true };
+  return sprite;
+}
 
 const FRONT = new THREE.Vector3(0, 0.05, 1);
 
@@ -240,6 +418,8 @@ export class PoseScene {
   private readonly geometries = new Map<string, THREE.BufferGeometry>();
   private readonly displayCapGeometries = new Map<string, THREE.BufferGeometry>();
   private readonly nodes = new Map<ToothRef, ToothNode>();
+  private toothLabels = new Map<ToothRef, string>();
+  private toothLabelsVisible = false;
   private readonly poseListeners = new Set<(toothRef: ToothRef | null) => void>();
   private readonly ghostMaterial: THREE.MeshStandardMaterial;
   private pickables: THREE.Mesh[] = [];
@@ -263,7 +443,6 @@ export class PoseScene {
   private findings = new Map<ToothRef, FindingTint>();
   private readonly contextMeshes = new Map<Arch, THREE.Mesh>();
   private contextMaterial: THREE.MeshStandardMaterial | null = null;
-  private baseMaterial: THREE.MeshStandardMaterial | null = null;
   private overlayRender: (() => void) | null = null;
   private displayMeshes = new Map<ToothRef, THREE.Mesh>();
   private gingivaResponseStatus: GingivaResponseStatus = "BLOCKED_UNAVAILABLE";
@@ -394,7 +573,7 @@ export class PoseScene {
     this.requestRender();
     if (this.deferBvh && this.bvhQueue.length > 0 && this.bvhHandle === null) {
       this.bvhHandle = this.requestFrame(this.pumpBvh);
-      performance.mark("demo-frame-ready");
+      performance.mark("pose-scene-frame-ready");
     }
   }
 
@@ -405,15 +584,18 @@ export class PoseScene {
     geometry.name = crown.toothRef;
     geometry.setAttribute("position", new THREE.BufferAttribute(crown.positions, 3));
     geometry.setIndex(new THREE.BufferAttribute(crown.index, 1));
+    const normalsStart = performance.now();
     geometry.computeVertexNormals();
-    if (this.deferBvh) this.bvhQueue.push(geometry);
-    else {
+    performance.measure("screen3-crown-normals", { start: normalsStart, end: performance.now() });
+    if (!this.deferBvh) {
       computeBoundsTree.call(geometry, INDIRECT_BVH);
       this.stats.bvhBuilt += 1;
     }
     geometry.computeBoundingSphere();
     geometry.userData.crownBindingSha256 = crown.crownBindingSha256;
+    const capStart = performance.now();
     const displayCap = experimentalDisplayCapFor(crown);
+    performance.measure("screen3-crown-display-cap", { start: capStart, end: performance.now() });
     geometry.userData.experimentalDisplayCapState = displayCap.state;
     if (displayCap.state === "unavailable") {
       geometry.userData.experimentalDisplayCapReason = displayCap.reason;
@@ -448,6 +630,7 @@ export class PoseScene {
       this.stats.bvhBuilt += 1;
     }
     if (this.bvhQueue.length > 0) this.bvhHandle = this.requestFrame(this.pumpBvh);
+    else this.requestRender();
   };
 
   private flushBvh(): void {
@@ -462,6 +645,7 @@ export class PoseScene {
       }
     }
     this.bvhQueue.length = 0;
+    this.requestRender();
   }
 
   private addTooth(tooth: SceneTooth, geometry: THREE.BufferGeometry): void {
@@ -529,6 +713,8 @@ export class PoseScene {
       ghost,
       displayCap,
       ghostDisplayCap,
+      toothNumberLabel: null,
+      toothNumberLabelText: null,
       slot: -1,
       preview: false,
     };
@@ -536,6 +722,61 @@ export class PoseScene {
     this.hierarchy.treatmentLayer.add(ghost);
     this.nodes.set(tooth.tooth_ref, node);
     this.applyAppearance(node);
+  }
+
+  setToothLabels(labels: ReadonlyMap<ToothRef, string>, visible: boolean): void {
+    this.toothLabels = new Map(labels);
+    this.toothLabelsVisible = visible;
+    let changed = false;
+    for (const node of this.nodes.values()) changed = this.updateToothLabel(node) || changed;
+    if (changed) this.requestRender();
+  }
+
+  private updateToothLabel(node: ToothNode): boolean {
+    const badgeText = fdiBadgeText(this.toothLabels.get(node.ref));
+    const text = badgeText;
+    if (!text) {
+      if (!node.toothNumberLabel) return false;
+      this.disposeToothLabel(node);
+      return true;
+    }
+
+    if (node.toothNumberLabel && node.toothNumberLabelText !== text) {
+      this.disposeToothLabel(node);
+    }
+    if (!this.toothLabelsVisible) {
+      if (!node.toothNumberLabel) return false;
+      const changed = node.toothNumberLabel.visible;
+      node.toothNumberLabel.visible = false;
+      return changed;
+    }
+    if (node.toothNumberLabel) {
+      const changed = !node.toothNumberLabel.visible;
+      node.toothNumberLabel.visible = true;
+      return changed;
+    }
+
+    const label = createToothNumberLabel(
+      text,
+      node.mesh.geometry,
+      node.mesh,
+      () => this.pickables,
+    );
+    node.mesh.add(label);
+    node.toothNumberLabel = label;
+    node.toothNumberLabelText = text;
+    return true;
+  }
+
+  private disposeToothLabel(node: ToothNode): void {
+    const label = node.toothNumberLabel;
+    if (!label) return;
+    node.mesh.remove(label);
+    const material = label.material as THREE.SpriteMaterial;
+    material.map?.dispose();
+    material.dispose();
+    node.toothNumberLabel = null;
+    node.toothNumberLabelText = null;
   }
 
   private clearTeeth(): void {
@@ -546,6 +787,7 @@ export class PoseScene {
     }
     this.displayMeshes.clear();
     for (const node of this.nodes.values()) {
+      this.disposeToothLabel(node);
       node.mesh.removeFromParent();
       node.ghost.removeFromParent();
       node.mesh.material.dispose();
@@ -1000,41 +1242,17 @@ export class PoseScene {
         side: THREE.DoubleSide,
         ...(this.calmFinish ? { roughness: 0.88, envMapIntensity: 0.08 } : {}),
       });
-      const baseStart = context.baseFaceStart ?? 0;
-      const split =
-        context.baseFaceStart !== undefined &&
-        baseStart >= 0 &&
-        baseStart < context.index.length / 3;
+      // Screen 2 supplies one indexed arch surface. Keeping it in one draw preserves
+      // the shared seam vertices, avoids a second base mesh, and computes normals once.
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.BufferAttribute(context.positions, 3));
-      geometry.setIndex(
-        new THREE.BufferAttribute(split ? context.index.slice(0, baseStart * 3) : context.index, 1),
-      );
+      geometry.setIndex(new THREE.BufferAttribute(context.index, 1));
       geometry.computeVertexNormals();
       geometry.computeBoundingSphere();
       const mesh = new THREE.Mesh(geometry, this.contextMaterial);
       mesh.name = `${arch}:context`;
       mesh.raycast = noop;
       mesh.userData = { arch, presentationOnly: true, role: "arch-context" };
-      if (split) {
-        const baseGeometry = new THREE.BufferGeometry();
-        baseGeometry.setAttribute(
-          "position",
-          new THREE.BufferAttribute(context.positions.slice(), 3),
-        );
-        baseGeometry.setIndex(new THREE.BufferAttribute(context.index.slice(baseStart * 3), 1));
-        baseGeometry.computeVertexNormals();
-        this.baseMaterial ??= new THREE.MeshStandardMaterial({
-          color: 0xc4b2ad,
-          roughness: 0.72,
-          metalness: 0,
-        });
-        const base = new THREE.Mesh(baseGeometry, this.baseMaterial);
-        base.name = `${arch}:base`;
-        base.raycast = noop;
-        base.userData = { arch, presentationOnly: true, role: "derived-base" };
-        mesh.add(base);
-      }
       (arch === "upper" ? this.hierarchy.upperGingiva : this.hierarchy.lowerGingiva).add(mesh);
       this.contextMeshes.set(arch, mesh);
     }
@@ -1234,7 +1452,6 @@ export class PoseScene {
     (this.shadow?.material as THREE.Material | undefined)?.dispose();
     this.shadow?.removeFromParent();
     this.contextMaterial?.dispose();
-    this.baseMaterial?.dispose();
     this.ghostMaterial.dispose();
     this.poseListeners.clear();
     this.renderer = null;

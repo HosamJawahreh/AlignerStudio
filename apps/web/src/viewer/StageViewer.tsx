@@ -6,7 +6,10 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import type { ViewportGizmo } from "three-viewport-gizmo";
 import { createDoctorViewCube } from "./doctorViewCube";
-import { resolvePreparedBaseShading } from "./gingivaShading";
+import {
+  resolveGingivaPresentationProfile,
+  resolvePreparedBaseShading,
+} from "./gingivaShading";
 import type {
   GingivaDesignMode,
   GingivaDesignProposalPayload,
@@ -171,6 +174,8 @@ interface StageViewerProps {
   showAxes?: boolean;
   orbitSensitivity?: "slow" | "standard" | "fast";
   renderQuality?: "balanced" | "high" | "performance";
+  /** Keep the last frame visible while Screen 2 prepares planning geometry. */
+  pauseRendering?: boolean;
   viewerBackground?: "navy" | "charcoal" | "slate" | "light";
   /**
    * "doctor": faces are labelled with the view they produce (−Y "Upper", +Y "Lower", patient
@@ -437,6 +442,7 @@ export function StageViewer({
   showAxes = false,
   orbitSensitivity = "standard",
   renderQuality = "balanced",
+  pauseRendering = false,
   viewerBackground = "navy",
   viewCubeMode = "native",
   onViewCubeSelect,
@@ -562,6 +568,8 @@ export function StageViewer({
   labelModeRef.current = labelMode;
   const surfaceLabelsRef = useRef(surfaceLabels);
   surfaceLabelsRef.current = surfaceLabels;
+  const pauseRenderingRef = useRef(pauseRendering);
+  pauseRenderingRef.current = pauseRendering;
   const toothPresentationRef = useRef<ToothPresentation>("standard");
   const reviewMaterials = verifyPresentationMode || reviewPresentation;
   toothPresentationRef.current = reviewMaterials ? "verify" : "standard";
@@ -899,7 +907,7 @@ export function StageViewer({
         mesh.userData.role = "original-scan";
         mesh.userData.scanSource = "imported";
         mesh.userData.geometryClass = "IMPORTED_SCAN";
-        prepareMeshForPicking(mesh);
+        if (scanPrimary || surfacePickEnabled) prepareMeshForPicking(mesh);
         originalObjects.add(mesh);
         // Edit Scans brushes need real raycasts on imported geometry.
         if (scanPrimary || surfacePickEnabled) {
@@ -1225,16 +1233,15 @@ export function StageViewer({
           );
           baseGeometry.setIndex(uint32IndicesFromFaces(baseProposal.faces));
           baseGeometry.computeVertexNormals();
-          const valid = baseProposal.gates_all_pass && baseProposal.scan_integrated_ready;
           const baseMesh = new THREE.Mesh(
             baseGeometry,
             new THREE.MeshPhysicalMaterial({
-              color: valid ? 0xb8bcc2 : 0xd28b63,
-              roughness: 0.58,
-              metalness: 0.02,
+              // Match the observed gingiva surface; validity is shown in the
+              // review panel, while the geometry remains a separate proposal.
+              color: 0xef817b,
+              roughness: 0.52,
+              metalness: 0,
               side: THREE.DoubleSide,
-              transparent: true,
-              opacity: 0.86,
             }),
           );
           baseMesh.castShadow = true;
@@ -1420,6 +1427,10 @@ export function StageViewer({
       // R14.3 / Extrude prepared scan — presentation gingiva/base (not clinical teeth).
       // Accepted per arch only when it shares the tooth frame.
       const preparedBaseArches = new Set<"upper" | "lower">();
+      const preparedBaseProfiles = new Map<
+        "upper" | "lower",
+        Readonly<THREE.MeshStandardMaterialParameters>
+      >();
       const baseNormalStates: string[] = [];
       if (sceneGraph.showPreparedPresentationBase) {
         for (const arch of ["upper", "lower"] as const) {
@@ -1439,7 +1450,7 @@ export function StageViewer({
             reviewMaterials ? "verify" : "standard",
           );
           if (reviewMaterials) baseNormalStates.push(`${arch}:${shading.state}`);
-          // The profile's positive polygonOffset keeps coincident tooth surfaces in front.
+          preparedBaseProfiles.set(arch, shading.profile);
           const material = new THREE.MeshStandardMaterial({
             ...shading.profile,
             wireframe: visibilityRef.current.wireframe,
@@ -1491,10 +1502,10 @@ export function StageViewer({
         );
         geometry.setIndex(uint32IndicesFromFaces(gingiva.faces));
         geometry.computeVertexNormals();
-        const profile =
-          gingiva.source === "real"
-            ? dentalMaterialProfiles.gingivaReal
-            : dentalMaterialProfiles.gingivaVisualization;
+        const profile = resolveGingivaPresentationProfile(
+          gingiva.source,
+          preparedBaseProfiles.get(gingiva.arch),
+        );
         const material = new THREE.MeshStandardMaterial({ ...profile });
         material.side = THREE.DoubleSide;
         material.polygonOffset = true;
@@ -1527,9 +1538,9 @@ export function StageViewer({
           geometry.setIndex(uint32IndicesFromFaces(base.faces));
           geometry.computeVertexNormals();
           const material = new THREE.MeshStandardMaterial({
-            color: 0xb8bcc2,
-            roughness: 0.55,
-            metalness: 0.05,
+            color: 0xef817b,
+            roughness: 0.52,
+            metalness: 0,
             side: THREE.DoubleSide,
           });
           const mesh = new THREE.Mesh(geometry, material);
@@ -2162,6 +2173,10 @@ export function StageViewer({
       return point;
     };
     const animate = () => {
+      if (pauseRenderingRef.current) {
+        animationFrame = requestAnimationFrame(animate);
+        return;
+      }
       if (performance.now() < cameraHardLockUntil && lockedPose) {
         cameraTween.active = false;
         camera.position.copy(lockedPose.position);
@@ -2565,7 +2580,6 @@ export function StageViewer({
     gingivaDesignProposals,
     scanBaseDesignProposals,
     showCervicalBoundaryCurves,
-    isolatedToothKey,
     experienceMode,
     showViewCube,
     viewCubeMode,
@@ -2608,7 +2622,6 @@ export function StageViewer({
     originalOpacity,
     labeledSourceArches,
     showCervicalBoundaryCurves,
-    isolatedToothKey,
     experienceMode,
     showViewCube,
     viewCubeMode,
@@ -2848,7 +2861,6 @@ export function StageViewer({
 
   useEffect(() => {
     applyVisibilityRef.current?.();
-    applyVisualsRef.current?.();
   }, [
     effectiveShowLower,
     effectiveShowUpper,
@@ -2859,6 +2871,12 @@ export function StageViewer({
     verifyPresentationMode,
     reviewPresentation,
   ]);
+
+  // Arch visibility does not change tooth color. Recoloring every labeled scan
+  // vertex on Upper/Lower/Both switches made this simple toggle scale with mesh size.
+  useEffect(() => {
+    applyVisualsRef.current?.();
+  }, [isolatedToothKey, wireframe]);
 
   useEffect(() => {
     if (!presentationLabelsByKey) return;

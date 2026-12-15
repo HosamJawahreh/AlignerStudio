@@ -22,7 +22,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 ALGORITHM = "meshlib_m7_relaxapprox_quadric_then_relax_bounded"
-ALGORITHM_VERSION = "1.0.0"
+ALGORITHM_VERSION = "1.0.2"
 TRUTH_CLASS = "PRESENTATION_ONLY_DERIVED_GEOMETRY"
 WELDING = "first_occurrence_exact_float32_corner_positions"
 FINGERPRINT_METHOD = "sha256:float32_le_triangle_corners_in_served_face_order"
@@ -510,6 +510,24 @@ def derive(
     )
     t1 = time.perf_counter()
     out = quantize_within(apply_m7(ctx, params), base_v, params.max_move_mm)
+    # Preserve the source orientation at narrow facets. Freezing only vertices
+    # incident to a newly inverted face retains the usable gingiva smoothing
+    # elsewhere; the full collision and anatomy gates still decide acceptance.
+    original_normals = face_normals(base_v, faces)
+    reference = vertex_normals(base_v, faces)[faces].sum(1)
+    originally_inverted = (original_normals * reference).sum(1) < 0
+    orientation_frozen = np.zeros(len(base_v), dtype=bool)
+    for _ in range(32):
+        inverted = (face_normals(out, faces) * reference).sum(1) < 0
+        newly_inverted = inverted & ~originally_inverted
+        if not newly_inverted.any():
+            break
+        affected = np.unique(faces[newly_inverted].reshape(-1))
+        newly_frozen = affected[~orientation_frozen[affected]]
+        if not len(newly_frozen):
+            break
+        orientation_frozen[newly_frozen] = True
+        out[newly_frozen] = base_v[newly_frozen]
     t2 = time.perf_counter()
     rig = make_rig(ctx)
     free_area = float(rig.vertex_area[ctx.weight > 0].sum())
@@ -552,4 +570,5 @@ def derive(
             "total": round(time.perf_counter() - t0, 3),
         },
         "parameters": asdict(params),
+        "orientation_frozen_vertices": int(orientation_frozen.sum()),
     }

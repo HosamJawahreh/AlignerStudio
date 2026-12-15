@@ -8,6 +8,7 @@ export type RenderQuality = "balanced" | "high" | "performance";
 export interface ProfessionalSettingsState {
   background: ViewerBackground;
   labels: LabelDensity;
+  showToothNumbers: boolean;
   showGrid: boolean;
   showAxes: boolean;
   showViewCube: boolean;
@@ -18,6 +19,7 @@ export interface ProfessionalSettingsState {
   renderQuality: RenderQuality;
   setBackground: (value: ViewerBackground) => void;
   setLabels: (value: LabelDensity) => void;
+  setShowToothNumbers: (value: boolean) => void;
   setShowGrid: (value: boolean) => void;
   setShowAxes: (value: boolean) => void;
   setShowViewCube: (value: boolean) => void;
@@ -32,6 +34,7 @@ export interface ProfessionalSettingsState {
 const defaults = {
   background: "navy" as ViewerBackground,
   labels: "selected" as LabelDensity,
+  showToothNumbers: false,
   showGrid: false,
   showAxes: false,
   showViewCube: true,
@@ -48,6 +51,7 @@ export const useProfessionalSettingsStore = create<ProfessionalSettingsState>()(
       ...defaults,
       setBackground: (background) => set({ background }),
       setLabels: (labels) => set({ labels }),
+      setShowToothNumbers: (showToothNumbers) => set({ showToothNumbers }),
       setShowGrid: (showGrid) => set({ showGrid }),
       setShowAxes: (showAxes) => set({ showAxes }),
       setShowViewCube: (showViewCube) => set({ showViewCube }),

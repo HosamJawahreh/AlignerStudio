@@ -313,6 +313,16 @@ export function applySmoothedBaseNormals(geometry: THREE.BufferGeometry, key: Ar
 
 export type PreparedBaseNormalState = "standard" | "smoothed" | "fallback";
 
+export function resolveGingivaPresentationProfile(
+  source: "real" | "synthetic",
+  preparedBaseProfile?: Readonly<THREE.MeshStandardMaterialParameters>,
+): Readonly<THREE.MeshStandardMaterialParameters> {
+  if (preparedBaseProfile) return preparedBaseProfile;
+  return source === "real"
+    ? dentalMaterialProfiles.gingivaReal
+    : dentalMaterialProfiles.gingivaVisualization;
+}
+
 /**
  * Material + normals for the accepted prepared base. Verify gets the coral profile and the
  * smoothed normals together; if the normals cannot be produced, the base keeps today's

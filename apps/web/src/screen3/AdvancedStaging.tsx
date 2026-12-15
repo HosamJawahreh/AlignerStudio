@@ -7,11 +7,10 @@
  * where it is at the current stage. The stage columns line up with the timeline rail
  * (`rail` is measured by the timeline), and one playhead runs through every row.
  *
- * Everything is read from the server's deterministic staging. Per-tooth clinical timing
- * (moving a tooth's start or finish) is not authored by the domain yet: the staging is
- * synchronous and its timing status requires review, so that control is shown as pending
- * and nothing is proposed or faked. Pointer and keyboard actions only call the timeline's
- * stage and selection callbacks (UI state); nothing here talks to the API.
+ * The schedule is read from deterministic server staging. When the plan is editable,
+ * schedule controls can author per-tooth stage windows through the planning API; timing
+ * that still needs review is identified as such. Timeline scrubbing and tooth selection
+ * remain local UI state.
  */
 
 import {

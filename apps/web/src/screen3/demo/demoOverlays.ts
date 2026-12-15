@@ -301,7 +301,8 @@ export function scheduleLiveGeometryFindings(
   let right = 1;
   let frame = 0;
   let cancelled = false;
-  const pairsPerFrame = 12;
+  const pairsPerFrame = 2;
+  const frameBudgetMs = 4;
 
   const cancel = () => {
     cancelled = true;
@@ -312,7 +313,9 @@ export function scheduleLiveGeometryFindings(
     scene.scene.updateMatrixWorld(true);
     const findings: DemoIprMark[] = [];
     let checked = 0;
-    while (left < refs.length - 1 && checked < pairsPerFrame) {
+    const started = performance.now();
+    while (left < refs.length - 1 && checked < pairsPerFrame &&
+      (checked === 0 || performance.now() - started < frameBudgetMs)) {
       const finding = liveGeometryFindingForPair(
         scene,
         refs[left]!,

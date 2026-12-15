@@ -68,23 +68,43 @@ export async function saveVerifiedScanView(
     arch: "upper" | "lower";
     expectedSha256: string;
     bytes: ArrayBuffer;
+    /** Digest already verified by the caller while opening the saved case. */
+    verifiedSha256?: string;
   },
 ): Promise<"stored" | "rejected"> {
-  const expected = input.expectedSha256.trim().toLowerCase();
-  if (!input.caseId || !expected) return "rejected";
-  const actual = await sha256Hex(input.bytes);
-  if (actual !== expected) return "rejected";
-  await store.put({
-    key: scanViewKey(input.caseId, input.arch, expected),
-    caseId: input.caseId,
-    arch: input.arch,
-    sha256: expected,
-    bytes: input.bytes,
-    cachedAt: Date.now(),
-    role: LOCAL_SCAN_CACHE_ROLE,
-  });
-  await pruneScanViewStore(store);
-  return "stored";
+  const [result] = await saveVerifiedScanViews(store, [input]);
+  return result;
+}
+
+/** Verify and store both arches as one cache operation, pruning only once. */
+export async function saveVerifiedScanViews(
+  store: ScanViewStore,
+  inputs: readonly {
+    caseId: string;
+    arch: "upper" | "lower";
+    expectedSha256: string;
+    bytes: ArrayBuffer;
+    verifiedSha256?: string;
+  }[],
+): Promise<Array<"stored" | "rejected">> {
+  const results = await Promise.all(inputs.map(async (input) => {
+    const expected = input.expectedSha256.trim().toLowerCase();
+    if (!input.caseId || !expected) return null;
+    const actual = input.verifiedSha256?.trim().toLowerCase() ?? await sha256Hex(input.bytes);
+    if (actual !== expected) return null;
+    return {
+      key: scanViewKey(input.caseId, input.arch, expected),
+      caseId: input.caseId,
+      arch: input.arch,
+      sha256: expected,
+      bytes: input.bytes,
+      cachedAt: Date.now(),
+      role: LOCAL_SCAN_CACHE_ROLE,
+    } satisfies LocalScanViewRecord;
+  }));
+  await Promise.all(results.map((record) => record ? store.put(record) : Promise.resolve()));
+  if (results.some(Boolean)) await pruneScanViewStore(store);
+  return results.map((record) => record ? "stored" : "rejected");
 }
 
 export async function loadVerifiedScanView(

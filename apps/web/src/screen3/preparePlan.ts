@@ -31,7 +31,7 @@ export type PreparePlanResult =
 
 export interface PreparePlanOptions {
   caseId: string;
-  reviewSha256: string;
+  reviewSha256?: string;
   api?: Screen3Api;
   cache?: GeometryCache;
   onProgress?: (progress: PreparePlanProgress) => void;
@@ -61,6 +61,7 @@ export function sessionArchContext(
   api: Screen3Api,
   sessionId: string,
   arch: Arch,
+  prepare = false,
 ): Promise<ArchContextGeometry | null> {
   let contextCache = contextCaches.get(cache);
   if (!contextCache) {
@@ -72,7 +73,7 @@ export function sessionArchContext(
   if (cached) return cached;
   const entries = contextCache;
   let task: Promise<ArchContextGeometry | null>;
-  task = api.getArchContext(arch).then(
+  task = api.getArchContext(arch, prepare).then(
     (context) => {
       if (context === null && entries.get(key) === task) entries.delete(key);
       return context;
@@ -105,7 +106,7 @@ export async function preparePlan({
   if (state.phase === "legacy_session") return { status: "legacy" };
   if (state.phase === "no_session") {
     const outcome = await planning.createSession({
-      expectedReviewSha256: reviewSha256,
+      expectedReviewSha256: handoffMode === "automatic_review" ? undefined : reviewSha256,
       unitsConfirmedByDoctor: handoffMode !== "automatic_review",
       handoffMode,
     });
@@ -138,7 +139,7 @@ export async function preparePlan({
   onProgress?.({ step: "gingiva", state: "running" });
   try {
     const contexts = await Promise.all(
-      arches.map((arch) => sessionArchContext(cache, api, sessionId, arch)),
+      arches.map((arch) => sessionArchContext(cache, api, sessionId, arch, true)),
     );
     if (contexts.some((context) => context === null)) {
       return { status: "failed", code: "final_case_context_unavailable" };

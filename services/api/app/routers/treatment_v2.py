@@ -73,6 +73,8 @@ from app.screen3_context import (
     VerifyBase,
     VerifyBaseSource,
     arch_context,
+    load_prepared_context,
+    store_prepared_context,
 )
 from app.screen3_crowns import CrownError
 from app.screen3_export_gate import EXPORT_MESSAGES, export_decision
@@ -866,6 +868,8 @@ def create_session(
     current: SourceDep,
     clock: ClockDep,
     build: Annotated[HandoffBuilder, Depends(get_handoff_builder)],
+    context_source: Annotated[ContextSource, Depends(get_context_source)],
+    verify_base: Annotated[VerifyBaseSource | None, Depends(get_verify_base_source)],
 ) -> dict[str, Any]:
     """Screen 2 accepted state -> format-2 session (handoff, frames, Stage 0, persisted)."""
     if body.declared_units != "mm":
@@ -902,7 +906,23 @@ def create_session(
     if reopened:
         response.status_code = 200
     summary = _session_summary(store, jobs, read, case_id, current)
-    return {**summary, "created": not reopened}
+    # Complete the presentation handoff while Screen 2 still owns preparation. Screen 3
+    # only reads these revision-bound artifacts and never reconstructs either arch.
+    context_preparation: dict[str, str] = {}
+    for arch in ("upper", "lower"):
+        if not any(record.get("arch") == arch for record in session.crowns.values()):
+            continue
+        try:
+            if load_prepared_context(session, arch) is None:
+                context = arch_context(
+                    session, arch, store.crowns, context_source, verify_base,
+                    strict_prepared=True,
+                )
+                store_prepared_context(session, context)
+            context_preparation[arch] = "ready"
+        except ContextUnavailable as error:
+            context_preparation[arch] = error.reason
+    return {**summary, "created": not reopened, "context_preparation": context_preparation}
 
 
 @router.get("/session")
@@ -1148,13 +1168,22 @@ def get_arch_context(
     current: SourceDep,
     source: Annotated[ContextSource, Depends(get_context_source)],
     verify_base: Annotated[VerifyBaseSource | None, Depends(get_verify_base_source)],
+    prepare: bool = False,
 ) -> Response:
-    """Presentation-only gingiva/arch surface: the accepted Verify base minus the crowns."""
+    """Serve a prepared context; explicit Screen 2 handoff may build and persist it."""
     read = _read(store, case_id, current)
     assert read.session is not None
     try:
         with _translate():
-            context = arch_context(read.session, arch, store.crowns, source, verify_base)
+            context = load_prepared_context(read.session, arch)
+            if context is None:
+                if not prepare:
+                    raise ContextUnavailable("screen2_context_not_prepared")
+                context = arch_context(
+                    read.session, arch, store.crowns, source, verify_base,
+                    strict_prepared=True,
+                )
+                store_prepared_context(read.session, context)
     except ContextUnavailable as error:
         raise _error(404, "context_unavailable", arch=arch, reason=error.reason) from error
     return _binary(request, context.data, context.sha256, REVALIDATE_CACHE, context.headers())

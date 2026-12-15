@@ -41,6 +41,7 @@ import type { ClinicalDofsInput, ToothView } from "./types";
 export interface NumericInspectorProps {
   planning: PlanningStore;
   crown?: CrownGeometry | null;
+  displayLabel?: string;
   className?: string;
   movementStepMm?: number;
   onMovementStepMmChange?: (step: number) => void;
@@ -80,6 +81,7 @@ function noticeFor(outcome: MutationOutcome, demo: boolean): Notice {
 export function NumericInspector({
   planning,
   crown = null,
+  displayLabel,
   className,
   movementStepMm,
   onMovementStepMmChange,
@@ -184,7 +186,7 @@ export function NumericInspector({
   return shell(
     <>
       <header className="s3-tooth-head" data-testid="inspector-tooth" data-tooth-ref={toothRef}>
-        <span className="s3-tooth-number">{toothNumber(tooth)}</span>
+        <span className="s3-tooth-number">{displayLabel ?? toothNumber(tooth)}</span>
         <span className="s3-tooth-name">{name ?? "Tooth"}</span>
         {chip ? (
           <span

@@ -48,6 +48,7 @@ export interface PostSegmentationDeskProps {
   segmentation?: SegmentWorkspaceProps["segmentation"];
   autoSegStatus?: string | null;
   autoSegDetails?: readonly string[];
+  segmentationReviewAlerts?: readonly string[];
   gingivaSurface?: SegmentWorkspaceProps["gingivaSurface"];
   technicalMode?: boolean;
   reconstruction?: SegmentWorkspaceProps["reconstruction"];
@@ -97,6 +98,7 @@ export function PostSegmentationDesk({
   segmentation = null,
   autoSegStatus = null,
   autoSegDetails,
+  segmentationReviewAlerts,
   gingivaSurface,
   technicalMode = false,
   reconstruction = null,
@@ -156,6 +158,7 @@ export function PostSegmentationDesk({
         segmentation={segmentation}
         autoSegStatus={autoSegStatus}
         autoSegDetails={autoSegDetails}
+        segmentationReviewAlerts={segmentationReviewAlerts}
         gingivaSurface={gingivaSurface}
         technicalMode={technicalMode}
         reconstruction={reconstruction}

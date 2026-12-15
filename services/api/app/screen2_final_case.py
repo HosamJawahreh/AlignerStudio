@@ -177,7 +177,6 @@ def _arch_document(case: Any, arch: str) -> tuple[dict[str, Any], list[dict[str,
         return document, blockers
 
     rebuild_status = reconstruction_status(case.id, arch, source_path, intake)
-    reconstruction_optional = rebuild_status.get("state") in {"missing", "none", "not_started", "queued", "running"}
 
     preparation = intake.get("preparation") if isinstance(intake.get("preparation"), dict) else {}
     active = preparation.get("active") or {}
@@ -242,7 +241,7 @@ def _arch_document(case: Any, arch: str) -> tuple[dict[str, Any], list[dict[str,
     document["prepared_scan"]["face_vertex_mapping"] = face_mapping
     if not preparation_lineage_valid:
         blockers.append({"stage": "PREPARING", "code": "prepared_lineage_unverified"})
-    if not face_mapping_valid and not reconstruction_optional:
+    if not face_mapping_valid:
         blockers.append({"stage": "PREPARING", "code": "prepared_face_mapping_missing_or_ambiguous"})
 
     run = load_run(case.id, arch, source_sha)
@@ -257,7 +256,7 @@ def _arch_document(case: Any, arch: str) -> tuple[dict[str, Any], list[dict[str,
         or result.get("prepared_input_sha")
         or result.get("preparation_binding", {}).get("prepared_sha256")
     )
-    if consumed_prepared_sha != prepared_sha and not reconstruction_optional:
+    if consumed_prepared_sha != prepared_sha:
         blockers.append({"stage": "SEGMENTING", "code": "prepared_input_binding_mismatch"})
     label = result.get("segmentation_artifact") or {}
     try:
@@ -370,7 +369,7 @@ def _arch_document(case: Any, arch: str) -> tuple[dict[str, Any], list[dict[str,
         "validation_passed": validation.get("passed") is True,
     }
     document["validation"] = validation
-    if not reconstruction_optional and validation.get("passed") is not True:
+    if validation.get("passed") is not True:
         blockers.append({"stage": "VALIDATING", "code": "reconstruction_validation_not_passed"})
     rebuilt_sha = artifacts.get("rebuilt_mesh_sha256")
     rebuilt_path = (
@@ -397,7 +396,7 @@ def _arch_document(case: Any, arch: str) -> tuple[dict[str, Any], list[dict[str,
             }
         except FinalCaseManifestError as error:
             blockers.append({"stage": "REBUILDING", "code": error.code})
-    elif not reconstruction_optional:
+    else:
         blockers.append({"stage": "REBUILDING", "code": "rebuilt_geometry_missing"})
 
     # The combined STL cannot stand in for an independently bound base artifact.
@@ -414,7 +413,7 @@ def _arch_document(case: Any, arch: str) -> tuple[dict[str, Any], list[dict[str,
             )
         except FinalCaseManifestError as error:
             blockers.append({"stage": "REBUILDING", "code": error.code})
-    elif not reconstruction_optional:
+    else:
         blockers.append({"stage": "REBUILDING", "code": "base_artifact_missing"})
 
     gingiva = artifacts.get("patient_gingiva") or {}
@@ -431,12 +430,12 @@ def _arch_document(case: Any, arch: str) -> tuple[dict[str, Any], list[dict[str,
             )
         except FinalCaseManifestError as error:
             blockers.append({"stage": "REBUILDING", "code": error.code})
-    elif not reconstruction_optional:
+    else:
         blockers.append({"stage": "REBUILDING", "code": "patient_gingiva_missing"})
 
-    if not reconstruction_optional and document["reconstruction"]["prepared_scan_sha256"] != prepared_sha:
+    if document["reconstruction"]["prepared_scan_sha256"] != prepared_sha:
         blockers.append({"stage": "REBUILDING", "code": "reconstruction_prepared_input_mismatch"})
-    if not reconstruction_optional and rebuild.get("state") != "ready":
+    if rebuild.get("state") != "ready":
         blockers.append({"stage": "REBUILDING", "code": f"reconstruction_{rebuild.get('state', 'missing')}"})
     document["warnings"] = list(validation.get("findings") or [])
     return document, blockers

@@ -9,8 +9,8 @@
  *   from the manifest + blob transport through the shared `GeometryCache`. The gingiva
  *   context is the accepted Verify base minus the session's Stage 0 crowns
  *   (`/geometry/context/{arch}`), presentation only.
- * - A closed Screen 2 base preview is carried into this context only when its source binding
- *   still matches and its geometry gates passed; it remains visibly marked for review.
+ * - A closed Screen 2 base preview is used only while source-bound Verify Teeth context is
+ *   unavailable; it remains visibly marked for review.
  * - Verify Teeth's Generate treatment plan normally prepares the session first
  *   (`preparePlan.ts`). Arriving without it, the workspace opens the case's session, or
  *   creates it once from the handed-over acceptance. An unchanged acceptance reopens the
@@ -47,8 +47,6 @@ import { clinicalMessage, openFailureMessage, toothLabels, toothNumber } from ".
 import { AttachmentEditorPanel } from "./demo/demoPanels";
 import {
   defaultAttachmentPose,
-  liveGeometryFindingsForTeeth,
-  scheduleLiveGeometryFindings,
   type AttachmentShape,
   type AttachmentTransformMode,
   type DemoAttachment as ToothAttachment,
@@ -79,7 +77,10 @@ import { Screen3Viewport, type Screen3ViewportProps, type ViewRequest } from "./
 import { ToolsPanel, type ToolId } from "./ToolsPanel";
 import { InitialDiagnosticSummary } from "./InitialDiagnosticSummary";
 import type { CaseToothIdentity } from "../workspace/toothIdentity";
-import { appendPresentationBase, type Screen3PresentationBase } from "./presentationBase";
+import {
+  resolveArchPresentationContext,
+  type Screen3PresentationBase,
+} from "./presentationBase";
 import { currentFrameMatrix, dofIncrement, NUDGE_STEPS } from "./movement";
 import type {
   Arch,
@@ -288,6 +289,14 @@ export function Screen3Workspace({
 
   const review = acceptedReview && acceptedReview.case_id === caseId ? acceptedReview : null;
   const createFor = (replaceExisting: boolean) => {
+    if (automaticPlanning) {
+      void planning.createSession({
+        unitsConfirmedByDoctor: false,
+        handoffMode: "automatic_review",
+        replaceExisting,
+      });
+      return;
+    }
     if (!review) return;
     void planning.createSession({
       expectedReviewSha256: review.review_sha256,
@@ -443,15 +452,17 @@ export function Screen3Workspace({
         />
       </Root>
     );
-  } else if (phase === "no_session" && review && !createError) {
+  } else if (phase === "no_session" && (review || automaticPlanning) && !createError) {
     card = (
       <div data-testid="screen3-preparing" role="status">
         <CadOperationLoader
           testIdPrefix="plan-prep"
           view={loaderView(
             "Generating treatment plan",
-            "Starting from the accepted teeth",
-            "Stage 0 is the accepted teeth exactly as verified.",
+            automaticPlanning ? "Starting a planning draft" : "Starting from the accepted teeth",
+            automaticPlanning
+              ? "Stage 0 uses the current source-bound segmentation and needs clinical review."
+              : "Stage 0 is the accepted teeth exactly as verified.",
           )}
         />
       </div>
@@ -473,7 +484,7 @@ export function Screen3Workspace({
               Back to Verify Teeth
             </button>
           ) : null}
-          {review && createError ? (
+          {(review || automaticPlanning) && createError ? (
             <button
               type="button"
               className="primary-button"
@@ -667,7 +678,7 @@ function ReadyWorkspace({
   const editable = usePlanningState(planning, mutationsAllowed);
   const mutating = usePlanningState(planning, (state) => state.mutating);
   const [ghosts, setGhosts] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
+  const [advanced, setAdvanced] = useState(true);
   const [handle, setHandle] = useState<GizmoMode>("translate");
   const [arch, setArch] = useState<ArchVisibility>("both");
   const [viewRequest, setViewRequest] = useState<ViewRequest | null>({ preset: "front", nonce: 1 });
@@ -715,6 +726,7 @@ function ReadyWorkspace({
   authorizeExportRef.current = authorizeExport;
   const selection = usePlanningState(planning, (state) => state.selection);
   const stageIndex = usePlanningState(planning, (state) => state.stageIndex);
+  const [showToothNumbers, setShowToothNumbers] = useState(true);
 
   const contextLoading =
     !session ||
@@ -722,7 +734,23 @@ function ReadyWorkspace({
     (plan?.teeth ?? []).some(
       (tooth) => !context.byArch[tooth.arch] || context.byArch[tooth.arch]?.state === "loading",
     );
-  const labels = useMemo(() => toothLabels(plan?.teeth), [plan]);
+  const sourceScanSha256ByArch = useMemo(() => {
+    const rawBindings = session?.source?.bindings;
+    if (typeof rawBindings !== "object" || rawBindings === null) return {};
+    const bindings = rawBindings as Record<string, unknown>;
+    const hashes: Partial<Record<Arch, string>> = {};
+    for (const arch of ["upper", "lower"] as const) {
+      const rawBinding = bindings[arch];
+      if (typeof rawBinding !== "object" || rawBinding === null) continue;
+      const hash = (rawBinding as Record<string, unknown>).source_scan_sha256;
+      if (typeof hash === "string") hashes[arch] = hash;
+    }
+    return hashes;
+  }, [session]);
+  const labels = useMemo(
+    () => toothLabels(plan?.teeth, identitySummary, sourceScanSha256ByArch),
+    [plan, identitySummary, sourceScanSha256ByArch],
+  );
   const basis = useMemo(() => clinicalBasis(frames), [frames]);
   const view = useMemo(
     () => validationView({ session, staging, validation }),
@@ -773,17 +801,14 @@ function ReadyWorkspace({
     );
   }, [exportCaseId, plan, session, staging, validation, mutating, planning]);
   const teethLoading = geometry.state === "loading" || geometry.state === "idle";
-  const planLoading = teethLoading || contextLoading;
   const checking =
     checkBusy || view.state === "pending" || view.state === "running" || view.state === "loading";
-  const activity = planLoading
+  const activity = teethLoading
     ? {
         id: "plan-load",
         title: "Opening treatment plan",
-        headline: teethLoading ? "Loading verified teeth" : "Preparing the gingiva context",
-        statusLine: teethLoading
-          ? "Loading the accepted tooth geometry…"
-          : "Loading gingiva from Verify Teeth…",
+        headline: "Loading verified teeth",
+        statusLine: "Loading the accepted tooth geometry…",
       }
     : checking
       ? { id: "plan-check", title: "Checking the plan", headline: "Contacts and collisions" }
@@ -835,8 +860,8 @@ function ReadyWorkspace({
               ? "contact"
               : "proximity";
         const labelOf = (ref: string) => {
-          const tooth = plan?.teeth.find((candidate) => candidate.tooth_ref === ref);
-          return tooth?.accepted_fdi != null ? `FDI ${tooth.accepted_fdi}` : ref;
+          const label = labels.get(ref);
+          return label ? `FDI ${label}` : ref;
         };
         return {
           id: `${kind}:${a}|${b}`,
@@ -849,7 +874,7 @@ function ReadyWorkspace({
           stageIndex,
         };
       });
-  }, [view, stageIndex, plan]);
+  }, [view, stageIndex, plan, labels]);
   liveFindingsRef.current = liveFindings;
   toothRefsRef.current = plan?.teeth.map((item) => item.tooth_ref) ?? [];
   thresholdsRef.current = {
@@ -858,8 +883,8 @@ function ReadyWorkspace({
     collisionMm: view.thresholds?.collision ?? 0,
   };
   labelForRef.current = (ref) => {
-    const tooth = plan?.teeth.find((item) => item.tooth_ref === ref);
-    return tooth?.accepted_fdi != null ? `FDI ${tooth.accepted_fdi}` : ref;
+    const label = labels.get(ref);
+    return label ? `FDI ${label}` : ref;
   };
   const activeStageFindings =
     view.state === "current"
@@ -875,7 +900,7 @@ function ReadyWorkspace({
     (item) => item.kind === "collision",
   ).length;
   void activeCollisionCount;
-  syncLiveOverlaysRef.current = (scene, movedTeeth, clearLiveGeometry = false) => {
+  syncLiveOverlaysRef.current = (_scene, movedTeeth, clearLiveGeometry = false) => {
     const baseline = liveFindingsRef.current;
     const updatedRefs = movedTeeth ?? [];
     if (clearLiveGeometry) {
@@ -885,17 +910,9 @@ function ReadyWorkspace({
     if (updatedRefs.length > 0) {
       const updatedSet = new Set(updatedRefs);
       for (const toothRef of updatedSet) livePreviewedToothRefsRef.current.add(toothRef);
-      const retained = liveGeometryFindingsRef.current.filter(
+      liveGeometryFindingsRef.current = liveGeometryFindingsRef.current.filter(
         (item) => !updatedSet.has(item.a) && !updatedSet.has(item.b),
       );
-      const live = liveGeometryFindingsForTeeth(
-        scene,
-        updatedRefs,
-        toothRefsRef.current,
-        thresholdsRef.current,
-        (toothRef) => labelForRef.current(toothRef),
-      );
-      liveGeometryFindingsRef.current = [...retained, ...live];
     }
     const previewed = livePreviewedToothRefsRef.current;
     const currentBaseline = baseline.filter((item) => !previewed.has(item.a) && !previewed.has(item.b));
@@ -1118,24 +1135,9 @@ function ReadyWorkspace({
     if (!scene) return;
     liveGeometryFindingsRef.current = [];
     syncLiveOverlaysRef.current(scene, null, true);
-    const cancel = scheduleLiveGeometryFindings(
-      scene,
-      toothRefsRef.current,
-      thresholdsRef.current,
-      (toothRef) => labelForRef.current(toothRef),
-      (findings) => {
-        const merged = new Map(
-          [...liveGeometryFindingsRef.current, ...findings].map((finding) => [finding.id, finding]),
-        );
-        liveGeometryFindingsRef.current = [...merged.values()];
-        syncLiveOverlaysRef.current(scene, null);
-      },
-    );
-    liveGeometryScanCancelRef.current = cancel;
-    return () => {
-      cancel();
-      if (liveGeometryScanCancelRef.current === cancel) liveGeometryScanCancelRef.current = null;
-    };
+    // The pairwise triangle scan belongs to Screen 2 validation. Screen 3 only
+    // displays revision-bound findings and updates a moved tooth on demand.
+    return;
   }, [
     sceneReady,
     stageIndex,
@@ -1147,36 +1149,24 @@ function ReadyWorkspace({
     view.thresholds?.contact,
     view.thresholds?.collision,
   ]);
-  useEffect(() => {
-    if (!editable || view.state !== "stale") return;
-    void planning.submitValidation({ retryFailed: false });
-  }, [editable, view.state, view.stagingId, planning]);
   const archVisible = useMemo<Record<Arch, boolean>>(
     () => ({ upper: arch !== "lower", lower: arch !== "upper" }),
     [arch],
   );
-  const { archContext, invalidBaseArches } = useMemo(() => {
+  const { archContext, invalidBaseArches, visibleBaseArches } = useMemo(() => {
     const byArch: Partial<Record<Arch, ArchContextGeometry | null>> = {};
     const invalid: Arch[] = [];
+    const previewOnly: Arch[] = [];
     for (const arch of ["upper", "lower"] as const) {
       const loaded = context.byArch[arch]?.state === "ready" ? context.byArch[arch].geometry : null;
       const base = presentationBases?.[arch];
-      if (!base) {
-        byArch[arch] = loaded;
-        continue;
-      }
-      try {
-        byArch[arch] = appendPresentationBase(loaded, base);
-      } catch {
-        byArch[arch] = loaded;
-        invalid.push(arch);
-      }
+      const resolved = resolveArchPresentationContext(loaded, base);
+      byArch[arch] = resolved.geometry;
+      if (resolved.previewUsed) previewOnly.push(arch);
+      if (resolved.invalid) invalid.push(arch);
     }
-    return { archContext: byArch, invalidBaseArches: invalid };
+    return { archContext: byArch, invalidBaseArches: invalid, visibleBaseArches: previewOnly };
   }, [context, presentationBases]);
-  const visibleBaseArches = (["upper", "lower"] as const).filter(
-    (arch) => Boolean(presentationBases?.[arch]) && !invalidBaseArches.includes(arch),
-  );
 
   if (!session || !plan) return null;
   const loadedGeometry = geometry.state === "ready" ? geometry.geometry : null;
@@ -1187,6 +1177,16 @@ function ReadyWorkspace({
   const contextUnavailable = planArches.some(
     (item) => context.byArch[item]?.state === "ready" && context.byArch[item]?.geometry === null,
   );
+  if (contextLoading && !contextFailed) {
+    return (
+      <div className="s3-stage s3-stage-empty" data-testid="screen3-context-loading" role="status">
+        <CadOperationLoader
+          testIdPrefix="plan-context"
+          view={loaderView("Opening treatment plan", "Loading prepared arches", "")}
+        />
+      </div>
+    );
+  }
   const showView = (preset: ViewPreset) => {
     setActiveView(preset);
     setViewRequest((current) => ({ preset, nonce: (current?.nonce ?? 0) + 1 }));
@@ -1194,7 +1194,7 @@ function ReadyWorkspace({
   // Movement edits the target, so opening it shows the target stage (UI state only).
   const labelFor = (ref: string) => {
     const tooth = plan.teeth.find((item) => item.tooth_ref === ref);
-    return tooth ? toothNumber(tooth) : ref;
+    return labels.get(ref) ?? (tooth ? toothNumber(tooth) : ref);
   };
   const selectedOne = selection.length === 1 ? selection[0] : null;
   const visibleFindings =
@@ -1469,6 +1469,9 @@ function ReadyWorkspace({
               viewRequest={viewRequest}
               onViewChange={setActiveView}
               labels={labels}
+              showToothNumbers={showToothNumbers}
+              onToggleToothNumbers={() => setShowToothNumbers(!showToothNumbers)}
+              deferBvh
               createRenderer={viewport?.createRenderer}
               createGizmoControls={viewport?.createGizmoControls}
               onGizmoReady={viewport?.onGizmoReady}
@@ -1493,9 +1496,8 @@ function ReadyWorkspace({
                   setSceneReady(true);
                   poseUnsubscribeRef.current = scene.onPoseChange((movedTooth) => {
                     if (movedTooth) {
-                      // Stop the one-time whole-arch scan before it can publish findings
-                      // sampled from mixed poses. The moved tooth is rechecked against every
-                      // visible tooth by syncLiveOverlaysRef below.
+                      // Pose changes invalidate displayed revision-bound findings. Geometry
+                      // analysis runs on explicit validation, never in the pointer handler.
                       liveGeometryScanCancelRef.current?.();
                       liveGeometryScanCancelRef.current = null;
                       const now = performance.now();
@@ -1528,13 +1530,11 @@ function ReadyWorkspace({
                         }
                       };
                       const delay = Math.max(0, LIVE_GEOMETRY_UPDATE_INTERVAL_MS - elapsed);
-                      if (delay === 0) flushPendingMovedTeeth();
-                      else {
-                        liveOverlayTimerRef.current = window.setTimeout(
-                          flushPendingMovedTeeth,
-                          delay,
-                        );
-                      }
+                      // Let the pose render before updating revision-bound review items.
+                      liveOverlayTimerRef.current = window.setTimeout(
+                        flushPendingMovedTeeth,
+                        Math.max(16, delay),
+                      );
                     } else {
                       if (liveOverlayTimerRef.current !== null) {
                         window.clearTimeout(liveOverlayTimerRef.current);
@@ -1618,6 +1618,7 @@ function ReadyWorkspace({
               >
                 <NumericInspector
                   planning={planning}
+                  displayLabel={selectedOne ? labels.get(selectedOne) : undefined}
                   movementStepMm={movementStepMm}
                   onMovementStepMmChange={setMovementStepMm}
                   crown={
@@ -1629,6 +1630,15 @@ function ReadyWorkspace({
               </aside>
             ) : null}
             {activityLoader}
+            {!teethLoading && contextLoading && !contextFailed ? (
+              <div
+                className="s3-base-preview-note"
+                role="status"
+                data-testid="screen3-context-loading"
+              >
+                Loading the prepared gingiva and base before treatment planning.
+              </div>
+            ) : null}
             {contextFailed ? (
               <div
                 className="s3-state-card s3-viewport-card"

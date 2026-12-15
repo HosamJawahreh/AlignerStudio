@@ -115,6 +115,7 @@ import {
   deleteLocalScanViews,
   restoreLocalScanViews,
   saveVerifiedScanView,
+  saveVerifiedScanViews,
   sha256Hex,
 } from "../viewer/scanViewCache";
 import { findToothByKey } from "../viewer/toothKey";
@@ -167,6 +168,7 @@ import {
   type ReconServerStatus,
 } from "../workspace/autoReconstruction";
 import { archIdentityDerived, type CaseToothIdentity } from "../workspace/toothIdentity";
+import { createAutomaticScreen3Handoff } from "../workspace/screen2FastPath";
 import {
   buildVerifyHandoff,
   verifyHandoffProblem,
@@ -178,7 +180,6 @@ import {
   verifyLabels,
   type VerifyAcceptedState,
 } from "../workspace/verifyReview";
-import { createAutomaticScreen3Handoff } from "../workspace/screen2FastPath";
 import {
   clearScreen2PreviewOnlyCase,
   readScreen2PreviewOnlyCase,
@@ -287,7 +288,7 @@ import {
   hydrateCervicalPresentation,
   type CervicalPresentationByArch,
 } from "../workspace/cervicalPresentation";
-import { extractObservedGingivaSurface } from "../viewer/labeledSourceSurface";
+import { extractObservedGingivaSurface, maskReviewedSourceInstances } from "../viewer/labeledSourceSurface";
 import type {
   GingivaDesignMode,
   GingivaDesignProposalPayload,
@@ -598,6 +599,47 @@ export function App(): JSX.Element {
     null,
   );
   const [pipelineDiagnostic, setPipelineDiagnostic] = useState<PipelineDiagnostic | null>(null);
+  const [segmentationAlerts, setSegmentationAlerts] = useState<{
+    caseId: string;
+    messages: string[];
+    excludedIds: Partial<Record<Arch, number>>;
+  } | null>(null);
+  useEffect(() => {
+    const caseId = activeCase?.id;
+    if (!caseId || !pipelineDiagnostic || ![
+      "identification_incomplete", "planning_ready",
+    ].includes(pipelineDiagnostic.state)) {
+      setSegmentationAlerts(null);
+      return;
+    }
+    let cancelled = false;
+    void api.getAutomaticReviewDraft(caseId).then((draft) => {
+      if (cancelled) return;
+      const messages = (draft.review_required ?? []).flatMap((finding) => {
+        const arch = finding.arch === "lower" ? "Lower" : "Upper";
+        if (finding.code === "tooth_count_exceeds_available_fdi_positions") {
+          return [`${arch} arch: ${finding.segmented_instances} tooth segments for ${finding.available_positions} available numbered positions. Review the extra segment before confirming FDI labels.`];
+        }
+        if (finding.code === "relative_small_instance") {
+          return [`${arch} arch: a very small segmented region needs review before it is numbered as a tooth.`];
+        }
+        return [];
+      });
+      const excludedIds: Partial<Record<Arch, number>> = {};
+      for (const arch of ["upper", "lower"] as const) {
+        const match = /:instance:(\d+)$/.exec(draft.excluded_tooth_refs?.[arch] ?? "");
+        if (match) {
+          excludedIds[arch] = Number(match[1]);
+          const absent = draft.absent_fdi?.[arch] ?? [];
+          messages.push(`${arch === "lower" ? "Lower" : "Upper"} arch: doctor-confirmed ${16 - absent.length} tooth positions; ${absent.join(" and ")} marked absent. One small distal scan segment is excluded from this derived view.`);
+        }
+      }
+      setSegmentationAlerts({ caseId, messages, excludedIds });
+    }).catch(() => {
+      if (!cancelled) setSegmentationAlerts(null);
+    });
+    return () => { cancelled = true; };
+  }, [activeCase?.id, pipelineDiagnostic?.state, pipelineDiagnostic?.tooth_instance_count]);
   const [dentalIntelligence, setDentalIntelligence] =
     useState<CaseDentalIntelligencePayload | null>(null);
   const [backendTreatment, setBackendTreatment] = useState(false);
@@ -722,7 +764,6 @@ export function App(): JSX.Element {
   }>({ key: "", byArch: {} });
   /** Prepare result already auto-advanced to Segmentation (once per result). */
   const prepareAutoAdvancedRef = useRef<string | null>(null);
-  /** Segmentation identity already auto-advanced to Rebuild Scans (once per result). */
   const segmentationAutoAdvancedRef = useRef<string | null>(null);
   /** Rebuild result already auto-advanced to Verify Teeth (once per result). */
   const verifyAutoAdvancedRef = useRef<string | null>(null);
@@ -791,6 +832,8 @@ export function App(): JSX.Element {
     "idle" | "recalculating" | "complete"
   >("idle");
   const [workspace, setWorkspace] = useState<WorkspaceId>("case-intake");
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
   const [dependencyNotice, setDependencyNotice] = useState<string | null>(null);
   const ignoreWorkspaceHistory = useRef(false);
   const historyBoot = useRef(true);
@@ -903,6 +946,27 @@ export function App(): JSX.Element {
       }];
     });
   }, [reconstructionPresentation]);
+  const viewerGingivaDesignProposals = useMemo(
+    () => persistedGingivaDesignProposals.length
+      ? persistedGingivaDesignProposals
+      : Object.values(gingivaDesignByArch).filter(
+          (design): design is GingivaDesignProposalPayload => Boolean(design),
+        ),
+    [persistedGingivaDesignProposals, gingivaDesignByArch],
+  );
+  const viewerScanBaseDesignProposals = useMemo(
+    () => scanBaseDesignVisible
+      ? Object.values(scanBaseDesignByArch).filter(
+          (proposal): proposal is ScanBaseDesignProposalPayload => Boolean(proposal),
+        )
+      : [],
+    [scanBaseDesignByArch, scanBaseDesignVisible],
+  );
+  const correctedLabeledSource = useMemo(() => maskReviewedSourceInstances(
+    labeledSourceForViewer(reconstructionPresentation, reconstructionPhase),
+    segmentationAlerts && segmentationAlerts.caseId === activeCase?.id
+      ? segmentationAlerts.excludedIds : {},
+  ), [reconstructionPresentation, reconstructionPhase, segmentationAlerts, activeCase?.id]);
   const observedGingivaSummary = useMemo(() => {
     const sourceArches = labeledSourceForViewer(reconstructionPresentation, reconstructionPhase);
     if (!sourceArches?.length) return null;
@@ -1629,9 +1693,15 @@ export function App(): JSX.Element {
     }
   }
 
-  async function hydrateReconstructionForCase(caseId: string): Promise<void> {
+  async function hydrateReconstructionForCase(
+    caseId: string,
+    prefetched?: Awaited<ReturnType<typeof api.getReconstructionPresentation>> | null,
+  ): Promise<void> {
     try {
-      const payload = await api.getReconstructionPresentation(caseId);
+      const payload = prefetched === undefined
+        ? await api.getReconstructionPresentation(caseId)
+        : prefetched;
+      if (!payload) throw new Error("No saved reconstruction presentation.");
       const presentation = payload.presentation;
       const hasLabeledSource =
         presentation?.segmentation_surface_mode === "ORIGINAL_SOURCE_LABELED" &&
@@ -1918,9 +1988,8 @@ export function App(): JSX.Element {
     restore: (key, events) => restorePersistedSegmentation(key, events),
     segment: (key, events, arches) => runAutomaticSegmentation(key, events, arches),
   });
-
-  // Automation enters Screen 3 from the current planning-only identity draft.
   const autoSegPhase = autoSegmentation.view.phase;
+
   const rebuildKey =
     segmentationComplete && toothIdentity
       ? `${segmentationKey}|${toothIdentity.byArch.upper.artifact_sha256}|${toothIdentity.byArch.lower.artifact_sha256}`
@@ -2123,16 +2192,15 @@ export function App(): JSX.Element {
     caseId: string;
     sourceKey: string;
   } | null>(null);
-  const automaticPlanningHandoffCurrent =
-    Boolean(
-      automaticScreen3Handoff &&
-        automaticScreen3Handoff.caseId === activeCase?.id &&
-        automaticScreen3Handoff.sourceKey === segmentationKey,
-    );
+  const automaticPlanningHandoffCurrent = Boolean(
+    automaticScreen3Handoff?.caseId === activeCase?.id &&
+    automaticScreen3Handoff?.sourceKey === segmentationKey,
+  );
   // Verify Teeth → Generate treatment plan (session + Stage 0 + teeth/gingiva warm-up).
   const planPreparation = usePlanPreparation();
   async function openAutomaticTreatmentWorkspace(): Promise<void> {
     if (!activeCase?.id) return;
+    if (processMode === "automatic" && !rebuildComplete) return;
     const review = verifyReviewState ?? null;
     if (!review?.review_sha256) return;
     handleClearSelection();
@@ -2150,12 +2218,22 @@ export function App(): JSX.Element {
     setDependencyNotice(null);
     setWorkspace("treatment-setup");
   }
-  function openAutomaticDraftTreatmentWorkspace(
-    caseId: string,
-    sourceKey: string,
-  ): void {
+  const resetPlanPreparation = planPreparation.reset;
+  const automaticTreatmentOpenedRef = useRef<string | null>(null);
+  useEffect(() => resetPlanPreparation(), [activeCase?.id, resetPlanPreparation]);
+  async function openAutomaticDraftTreatmentWorkspace(caseId: string, sourceKey: string): Promise<void> {
+    if (activeCaseIdRef.current !== caseId || segmentationKeyRef.current !== sourceKey) return;
     setError(null);
     handleClearSelection();
+    // Create Stage 0 and prepare both revision-bound arch contexts while still on Screen 2.
+    // Screen 3 then reads the ready artifacts instead of starting geometry work in the background.
+    const prepared = await planPreparation.start({ caseId, handoffMode: "automatic_review" });
+    if (activeCaseIdRef.current !== caseId || segmentationKeyRef.current !== sourceKey) return;
+    if (prepared.status === "legacy") {
+      planPreparation.fail("legacy_session_present");
+      return;
+    }
+    if (prepared.status !== "ready") return;
     const handoff = createAutomaticScreen3Handoff({
       caseId,
       sourceKey,
@@ -2169,13 +2247,10 @@ export function App(): JSX.Element {
     setScreen2Accepted(null);
     setWorkspace("treatment-setup");
   }
-  const resetPlanPreparation = planPreparation.reset;
-  const automaticTreatmentOpenedRef = useRef<string | null>(null);
-  useEffect(() => resetPlanPreparation(), [activeCase?.id, resetPlanPreparation]);
   useEffect(() => {
     if (demoWorkspace || screen2PreviewOnly || !screen2StepSettled) return;
     if (!activeCase?.id || !segmentationKey) return;
-    const advance = shouldAutoAdvanceToScreen3({
+    if (!shouldAutoAdvanceToScreen3({
       mode: processMode,
       doctor: experienceMode === "doctor",
       step: segmentationSubstep,
@@ -2183,23 +2258,12 @@ export function App(): JSX.Element {
       segmentationCurrent: segmentationComplete,
       segmentationPhase: autoSegPhase,
       alreadyAdvancedKey: segmentationAutoAdvancedRef.current,
-    });
-    if (!advance) return;
+    })) return;
     segmentationAutoAdvancedRef.current = segmentationKey;
     void openAutomaticDraftTreatmentWorkspace(activeCase.id, segmentationKey);
-  }, [
-    processMode,
-    experienceMode,
-    activeCase?.id,
-    segmentationSubstep,
-    segmentationKey,
-    segmentationComplete,
-    autoSegPhase,
-    screen2StepSettled,
-    demoWorkspace,
-    screen2PreviewOnly,
-    openAutomaticDraftTreatmentWorkspace,
-  ]);
+  }, [processMode, experienceMode, activeCase?.id, segmentationSubstep,
+    segmentationKey, segmentationComplete, autoSegPhase, screen2StepSettled,
+    demoWorkspace, screen2PreviewOnly, planPreparation.reset]);
   useEffect(() => {
     if (
       processMode !== "automatic" ||
@@ -2207,7 +2271,7 @@ export function App(): JSX.Element {
       (segmentationSubstep !== "reconstruction" && segmentationSubstep !== "verify") ||
       !segmentationComplete ||
       !verifyReviewState?.review_sha256 ||
-      (!rebuildComplete && reconstructionPhase !== "FAILED")
+      !rebuildComplete
     ) return;
     const key = `${activeCase.id}|${verifyReviewState.review_sha256}`;
     if (automaticTreatmentOpenedRef.current === key) return;
@@ -2437,8 +2501,10 @@ export function App(): JSX.Element {
             setBackendTreatment(true);
             setStageIndex(0);
             // UX-2R: land on SEGMENTATION desk with canonical presentation — not Setup.
-            setWorkspace("analysis");
-            setSegmentationSubstep("auto-segmentation");
+            if (workspaceRef.current === "analysis" || workspaceRef.current === "case-intake") {
+              setWorkspace("analysis");
+              setSegmentationSubstep("auto-segmentation");
+            }
             stopBusy();
           }).catch((error: Error) => {
             if (!processingMounted.current) return;
@@ -3264,9 +3330,23 @@ export function App(): JSX.Element {
       const restored = await api.getCase(id);
       if (restored.id !== id) throw new Error("The server returned a different case ID.");
       const uploads = archUploadsFromCase(restored) as Record<Arch, ArchUpload>;
+      const baseArches = archesWithProductBase({
+        upper: uploads.upper.intake?.preparation,
+        lower: uploads.lower.intake?.preparation,
+      });
+      const baseVersionKey = (["upper", "lower"] as const)
+        .map((arch) => uploads[arch].intake?.preparation?.active?.output_sha256 ?? "-")
+        .join(":");
+      // Fetch saved presentation and prepared bases alongside the source scans. Screen 2
+      // receives all available geometry before its first renderer mount.
+      const presentationFetch = api.getReconstructionPresentation(id).catch(() => null);
+      const baseHydration = hydrateVerifyBases({ api, caseId: id, eligible: baseArches, have: {} });
       const loaded: Record<Arch, ArrayBuffer> = { upper: new ArrayBuffer(0), lower: new ArrayBuffer(0) };
       const hashes: Record<Arch, string> = { upper: "", lower: "" };
-      for (const arch of ["upper", "lower"] as const) {
+      await Promise.all(([
+        "upper",
+        "lower",
+      ] as const).map(async (arch) => {
         const expectedSha = segmentationSourceSha(uploads[arch].intake);
         if (!expectedSha) {
           throw new Error(`The saved case has no source SHA-256 for ${arch.toUpperCase()}.`);
@@ -3278,21 +3358,31 @@ export function App(): JSX.Element {
         }
         loaded[arch] = source.buffer;
         hashes[arch] = expectedSha;
-      }
+      }));
 
       const scanStore = browserScanViewStore();
       const cacheState = { upper: false, lower: false };
       if (scanStore) {
-        for (const arch of ["upper", "lower"] as const) {
-          cacheState[arch] =
-            (await saveVerifiedScanView(scanStore, {
-              caseId: id,
-              arch,
-              expectedSha256: hashes[arch],
-              bytes: loaded[arch],
-            })) === "stored";
-        }
+        const saved = await saveVerifiedScanViews(
+          scanStore,
+          (["upper", "lower"] as const).map((arch) => ({
+            caseId: id,
+            arch,
+            expectedSha256: hashes[arch],
+            bytes: loaded[arch],
+            verifiedSha256: hashes[arch],
+          })),
+        );
+        cacheState.upper = saved[0] === "stored";
+        cacheState.lower = saved[1] === "stored";
       }
+
+      // Hydrate the persisted presentation before Screen 2 mounts its WebGL scene.
+      // Mounting the raw scans first and then swapping in the saved meshes paid for
+      // two full scene builds during every saved-case open.
+      const [presentation, bases] = await Promise.all([presentationFetch, baseHydration]);
+      await hydrateReconstructionForCase(id, presentation);
+      setVerifyBase({ key: `${id}|${baseVersionKey}`, buffers: bases });
 
       setActiveCase(restored);
       setScreen2PreviewOnlyCase(window.localStorage, id);
@@ -3326,9 +3416,6 @@ export function App(): JSX.Element {
       setSegmentationSubstep("auto-segmentation");
       rememberActiveCaseId(id);
       stopBusy();
-      // Reopen the persisted source-bound Screen 2 presentation when available. This only
-      // hydrates already saved artifacts; it must not launch segmentation or reconstruction.
-      await hydrateReconstructionForCase(id);
     } catch (error) {
       stopBusy();
       throw error;
@@ -3898,7 +3985,7 @@ export function App(): JSX.Element {
     }
     setPipelineDiagnostic(merged);
     setSegmentationResultKey(key);
-    setWorkspace("analysis");
+    if (workspaceRef.current === "case-intake") setWorkspace("analysis");
     events.accepted();
     if (processMode !== "automatic" || screen2PreviewOnly) {
       await hydrateReconstructionForCase(caseId);
@@ -5231,7 +5318,10 @@ export function App(): JSX.Element {
         showDetails={true}
         busy={verifyReview.saving || verifyReview.loading}
         absentFdi={verifyReviewState?.absent_fdi}
-        onSetMissingFdi={(arch, fdi, action) => void verifyReview.setMissingFdi(arch, fdi, action)}
+        onSetMissingFdi={(arch, fdi, action, confirmToothInstanceIds) =>
+          verifyReview.setMissingFdi(arch, fdi, action, confirmToothInstanceIds)
+        }
+        confirmationError={verifyReview.error}
         segmentationByArch={pipelineDiagnostic?.segmentation_by_arch}
         limitation={
           pipelineDiagnostic?.notes?.find((note) => note.startsWith("Imported segmentation.")) ??
@@ -5365,7 +5455,7 @@ export function App(): JSX.Element {
           labeledSourceArches={labeledSourceForViewer(reconstructionPresentation, reconstructionPhase, null)}
           gingivaSurfaceMode={gingivaSurfaceMode}
           gingivaDesignProposals={persistedGingivaDesignProposals}
-          showCervicalBoundaryCurves={false}
+          showCervicalBoundaryCurves={contextualSegmentView}
           experienceMode="doctor"
           hiddenToothIds={hiddenToothIds}
           gizmoMode="translate"
@@ -5377,6 +5467,11 @@ export function App(): JSX.Element {
           showAxes={professionalSettings.showAxes}
           orbitSensitivity={professionalSettings.orbitSensitivity}
           renderQuality={professionalSettings.renderQuality}
+          pauseRendering={
+            planPreparation.state.phase === "running" ||
+            autoSegmentation.view.busy ||
+            autoReconstruction.view.busy
+          }
           viewerBackground={professionalSettings.background}
           viewCubeMode="doctor"
           onViewCubeSelect={handleViewCubeSelect}
@@ -5478,12 +5573,9 @@ export function App(): JSX.Element {
               ? {
                   view: planPreparation.view,
                   onRetry: () => {
-                    if (
-                      processMode === "automatic" &&
-                      activeCase?.id &&
-                      segmentationComplete &&
-                      segmentationKey
-                    ) {
+                    if (processMode === "automatic" &&
+                      segmentationSubstep === "auto-segmentation" &&
+                      activeCase?.id && segmentationKey) {
                       void openAutomaticDraftTreatmentWorkspace(activeCase.id, segmentationKey);
                     } else {
                       void openAutomaticTreatmentWorkspace();
@@ -5596,8 +5688,19 @@ export function App(): JSX.Element {
             onRetry: autoSegmentation.retry,
             previewOnly: screen2PreviewOnly,
             onResumeProcessing: () => {
-              clearScreen2PreviewOnlyCase(window.localStorage, activeCase.id);
-              setScreen2PreviewOnlyCaseId(null);
+              const caseId = activeCase.id;
+              void (async () => {
+                // A saved, current plan can reopen directly. Rehydrating the large
+                // segmentation payload first only repeats Screen 2 display work.
+                const session = await probeFormat2Session(caseId);
+                if (activeCaseIdRef.current !== caseId) return;
+                clearScreen2PreviewOnlyCase(window.localStorage, caseId);
+                setScreen2PreviewOnlyCaseId(null);
+                if (session) {
+                  setFormat2CaseId(caseId);
+                  setWorkspace("treatment-setup");
+                }
+              })();
             },
             automatic:
               !screen2PreviewOnly &&
@@ -5619,6 +5722,9 @@ export function App(): JSX.Element {
                     : null
           }
           autoSegDetails={segmentationRunDetails(pipelineDiagnostic)}
+          segmentationReviewAlerts={
+            segmentationAlerts?.caseId === activeCase?.id ? segmentationAlerts.messages : []
+          }
           gingivaSurface={{
             mode: gingivaSurfaceMode,
             summary: gingivaDesignSummary,
@@ -6604,25 +6710,12 @@ export function App(): JSX.Element {
                 orbitSensitivity={professionalSettings.orbitSensitivity}
                 renderQuality={professionalSettings.renderQuality}
                 viewerBackground={professionalSettings.background}
-                labeledSourceArches={labeledSourceForViewer(
-                  reconstructionPresentation,
-                  reconstructionPhase,
-                )}
+                labeledSourceArches={correctedLabeledSource}
                 gingivaSurfaceMode={
                   segmentationSubstep === "edit-scans" ? "existing" : gingivaSurfaceMode
                 }
-                gingivaDesignProposals={persistedGingivaDesignProposals.length
-                  ? persistedGingivaDesignProposals
-                  : Object.values(gingivaDesignByArch).filter(
-                      (design): design is GingivaDesignProposalPayload => Boolean(design),
-                    )}
-                scanBaseDesignProposals={
-                  scanBaseDesignVisible
-                    ? Object.values(scanBaseDesignByArch).filter(
-                        (proposal): proposal is ScanBaseDesignProposalPayload => Boolean(proposal),
-                      )
-                    : []
-                }
+                gingivaDesignProposals={viewerGingivaDesignProposals}
+                scanBaseDesignProposals={viewerScanBaseDesignProposals}
                 experienceMode={experienceMode}
                 hiddenToothIds={hiddenToothIds}
                 gizmoMode={gizmoMode}
@@ -6651,7 +6744,16 @@ export function App(): JSX.Element {
                 onHoverTooth={setHoveredToothKey}
                 hoveredToothKey={hoveredToothKey}
                 cameraCommand={cameraCommand}
-                labelMode={professionalSettings.labels}
+                labelMode={resolveViewerLabelMode(
+                  professionalSettings.labels,
+                  segmentationSubstep === "verify",
+                )}
+                surfaceLabels={
+                  resolveViewerLabelMode(
+                    professionalSettings.labels,
+                    segmentationSubstep === "verify",
+                  ) !== "off"
+                }
                 showBuiltinCameraTools={false}
                 presentationLabelsByKey={
                   new Map(

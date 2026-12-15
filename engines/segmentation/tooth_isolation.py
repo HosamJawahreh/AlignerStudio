@@ -30,7 +30,7 @@ from engines.segmentation.face_masks import (
 )
 
 ALGORITHM_ID = "tooth_isolation"
-ALGORITHM_VERSION = "1.0.0"
+ALGORITHM_VERSION = "1.1.0"
 
 # A face whose area is at or below this (model units squared) is degenerate.
 # Engineering numerical tolerance, not a clinical surface-area limit.
@@ -51,6 +51,10 @@ SOURCE_MATCH_DECIMALS = 6
 # match after rounding to this many decimal places. Engineering identity
 # tolerance, not a clinical contact threshold.
 OVERLAP_DECIMALS = 4
+
+# Within-arch outlier prompt only. A small crown can be genuine; no mesh is removed.
+RELATIVE_FRAGMENT_FACE_RATIO = 0.20
+RELATIVE_FRAGMENT_EXTENT_RATIO = 0.65
 
 _HARD = "technical"
 _ENGINEERING = "engineering_heuristic"
@@ -99,7 +103,40 @@ def threshold_classification() -> dict[str, Any]:
                 "No component is discarded. There is no minimum fragment size."
             ),
         },
+        "relative_small_instance": {
+            "face_ratio_max": RELATIVE_FRAGMENT_FACE_RATIO,
+            "max_extent_ratio_max": RELATIVE_FRAGMENT_EXTENT_RATIO,
+            "classification": _ENGINEERING,
+            "clinical_validation": "NOT_ESTABLISHED",
+            "effect": "A severe size outlier within one arch is marked for review; no mesh is removed.",
+        },
     }
+
+
+def flag_relative_small_instances(teeth: list[dict[str, Any]]) -> None:
+    """Prompt review of a severe within-arch fragment without changing segmentation."""
+    valid = [tooth for tooth in teeth if tooth["face_count"] > 0 and tooth["bbox_extents_mm"]]
+    if len(valid) < 4:
+        return
+    median_faces = float(np.median([tooth["face_count"] for tooth in valid]))
+    median_extent = float(np.median([max(tooth["bbox_extents_mm"]) for tooth in valid]))
+    if median_faces <= 0 or median_extent <= 0:
+        return
+    for tooth in valid:
+        face_ratio = tooth["face_count"] / median_faces
+        extent_ratio = max(tooth["bbox_extents_mm"]) / median_extent
+        if face_ratio >= RELATIVE_FRAGMENT_FACE_RATIO or extent_ratio >= RELATIVE_FRAGMENT_EXTENT_RATIO:
+            continue
+        tooth["review_findings"].append({
+            "code": "relative_small_instance",
+            "classification": _ENGINEERING,
+            "tooth_ref": tooth["tooth_ref"],
+            "face_ratio_to_arch_median": round(face_ratio, 4),
+            "max_extent_ratio_to_arch_median": round(extent_ratio, 4),
+            "detail": "Severe within-arch size outlier; inspect the source scan before assigning FDI. No faces were removed.",
+        })
+        if tooth["status"] == "valid":
+            tooth["status"] = "requires_review"
 
 
 def _sha256_bytes(payload: bytes) -> str:
@@ -557,6 +594,7 @@ def validate_stored_instances(
                 ),
             }
         )
+    flag_relative_small_instances(teeth)
     teeth.sort(key=lambda tooth: (tooth["instance_id"] is None, tooth["instance_id"] or 0, tooth["tooth_ref"]))
     metrics = {
         "tooth_count": len(teeth),

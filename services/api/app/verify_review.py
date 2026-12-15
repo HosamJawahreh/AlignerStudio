@@ -110,6 +110,24 @@ def segmentation_arch_context(
         problems.append("identity_unavailable")
     identity_sha = identity.get("artifact_sha256")
     result = run.get("result") or {}
+    # Cheap relative-size audit on the already-loaded run. This does not isolate
+    # or remesh any crown and is cached with the segmentation context.
+    import numpy as np
+    from engines.segmentation.tooth_isolation import flag_relative_small_instances
+
+    size_rows = []
+    for instance in result.get("tooth_instances") or []:
+        vertices = np.asarray(instance.get("vertices") or [], dtype=np.float64)
+        if vertices.ndim != 2 or vertices.shape[1:] != (3,) or len(vertices) == 0:
+            continue
+        size_rows.append({
+            "tooth_ref": instance.get("tooth_ref"),
+            "face_count": len(instance.get("faces") or []),
+            "bbox_extents_mm": np.ptp(vertices, axis=0).tolist(),
+            "review_findings": [],
+            "status": "valid",
+        })
+    flag_relative_small_instances(size_rows)
     label = result.get("segmentation_artifact") or {}
     label_sha = label.get("sha256")
     if identity.get("source_mesh_sha256") != source_sha:
@@ -150,6 +168,10 @@ def segmentation_arch_context(
         "sequence": sequence,
         "teeth": teeth,
         "resolver_version": identity.get("resolver_version"),
+        "segmentation_size_findings": [
+            {**finding, "arch": arch}
+            for row in size_rows for finding in row["review_findings"]
+        ],
         "reconstruction": {
             "method": "segmentation_only",
             "method_version": result.get("model_version") or result.get("backend"),
@@ -307,6 +329,46 @@ def effective_teeth(
                 }
             )
     return teeth
+
+
+def _with_confirmed_empty_positions(
+    teeth: list[dict[str, Any]], absent_fdi: dict[str, list[int]]
+) -> list[dict[str, Any]]:
+    """Keep the resolver proposal for audit, but do not present an absent slot as a tooth label."""
+    empty = {arch: set(numbers) for arch, numbers in absent_fdi.items()}
+    return [
+        {**tooth, "proposed_fdi": None}
+        if tooth["status"] == "requires_review"
+        and tooth.get("proposed_fdi") in empty.get(tooth["arch"], set())
+        else tooth
+        for tooth in teeth
+    ]
+
+
+def _absence_consistency_findings(
+    teeth: list[dict[str, Any]], absent_fdi: dict[str, list[int]]
+) -> list[dict[str, Any]]:
+    """Chart capacity and occupied-slot checks, without diagnosing the cause."""
+    findings: list[dict[str, Any]] = []
+    for arch, absent in absent_fdi.items():
+        arch_teeth = [tooth for tooth in teeth if tooth["arch"] == arch and tooth["status"] not in ("missing", "excluded_fragment")]
+        if len(arch_teeth) + len(absent) > 16:
+            findings.append({
+                "code": "tooth_count_exceeds_available_fdi_positions",
+                "arch": arch,
+                "segmented_instances": len(arch_teeth),
+                "confirmed_absent_positions": len(absent),
+                "available_positions": 16 - len(absent),
+            })
+        for tooth in arch_teeth:
+            if tooth.get("fdi") in absent:
+                findings.append({
+                    "code": "confirmed_absent_position_assigned_to_tooth",
+                    "arch": arch,
+                    "fdi": tooth["fdi"],
+                    "tooth_instance_id": tooth["tooth_instance_id"],
+                })
+    return findings
 
 
 def run_checks(
@@ -467,9 +529,11 @@ def _summary(teeth: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
                 "doctor_override": 0,
                 "doctor_confirmed": 0,
                 "missing": 0,
+                "excluded_fragment": 0,
             },
         )
-        row["total"] += 1
+        if t["status"] != "excluded_fragment":
+            row["total"] += 1
         row[t["status"]] += 1
         if t["fdi"] is not None:
             row["numbered"] += 1
@@ -528,13 +592,29 @@ def build_view(
     invalidated = record is not None and record.get("bindings") != bindings
     decisions = {} if record is None or invalidated else dict(record.get("decisions") or {})
     teeth = effective_teeth(contexts, decisions)
-    checks, blockers = run_checks(contexts, teeth, decisions)
     absent_fdi_record = {} if record is None or invalidated else dict(record.get("absent_fdi") or {})
+    from app.confirmed_absence import current as current_confirmed_absence
+
+    # Scan-bound doctor observations remain current when only the rebuild changes.
+    # The separate record is ignored automatically if source or labels change.
+    for arch, numbers in current_confirmed_absence(case_id, contexts).items():
+        absent_fdi_record[arch] = numbers
     absent_fdi = {
         arch: sorted({int(value) for value in numbers if isinstance(value, int) and not isinstance(value, bool)})
         for arch, numbers in absent_fdi_record.items()
         if isinstance(numbers, list)
     }
+    teeth = _with_confirmed_empty_positions(teeth, absent_fdi)
+    from app.confirmed_dentition import apply as apply_confirmed_dentition, current as current_dentition
+
+    dentition = current_dentition(case_id, contexts)
+    teeth = apply_confirmed_dentition(teeth, dentition)
+    checks, blockers = run_checks(contexts, teeth, decisions)
+    absence_findings = _absence_consistency_findings(teeth, absent_fdi)
+    if absent_fdi:
+        checks.append({"id": "confirmed_absence_consistency", "passed": not absence_findings,
+                       "review_required": absence_findings})
+        blockers.extend(absence_findings)
     digest = review_sha256(bindings, teeth, absent_fdi, _crown_bindings(contexts))
     acceptance = None if record is None or invalidated else record.get("acceptance")
     if acceptance is not None and acceptance.get("review_sha256") != digest:
@@ -708,8 +788,9 @@ def set_absent_fdi(
     arch: str,
     fdi: Any,
     action: str,
+    confirm_tooth_instance_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Doctor-authored absent FDI position; never adds or removes scan geometry."""
+    """Record an absent FDI position and, when explicitly requested, confirm its linked proposals."""
     _require_current(contexts)
     if arch not in ("upper", "lower"):
         raise ReviewError("invalid_arch", 400, "Missing FDI position requires an upper or lower arch.")
@@ -717,12 +798,74 @@ def set_absent_fdi(
         raise ReviewError("invalid_missing_action", 400, "Missing FDI action must be set or clear.")
     if not is_fdi_for_arch(fdi, arch):
         raise ReviewError("invalid_fdi", 400, f"{fdi!r} is not a valid {arch} tooth number.")
+    confirm_ids = confirm_tooth_instance_ids or []
+    if confirm_ids and (arch != "lower" or fdi != 35 or action != "set"):
+        raise ReviewError(
+            "invalid_confirmation_targets",
+            400,
+            "Batch tooth confirmation is only available when confirming lower FDI 35 missing.",
+        )
     with _LOCK:
         record = _current_record(case_id, contexts)
         decisions = dict(record.get("decisions") or {})
         teeth = effective_teeth(contexts, decisions)
         if any(tooth.get("fdi") == fdi for tooth in teeth if tooth.get("arch") == arch):
             raise ReviewError("absent_fdi_is_tooth", 409, "That FDI position already belongs to a tooth.")
+        if confirm_ids:
+            if len(confirm_ids) != 3 or len(set(confirm_ids)) != 3:
+                raise ReviewError(
+                    "invalid_confirmation_targets",
+                    409,
+                    "The current 46–48 proposals changed. Refresh the numbering and try again.",
+                )
+            effective_by_id = {tooth["tooth_instance_id"]: tooth for tooth in teeth}
+            target_teeth = [effective_by_id.get(tooth_id) for tooth_id in confirm_ids]
+            if any(
+                tooth is None
+                or tooth["arch"] != "lower"
+                or tooth["status"] != "requires_review"
+                or tooth["model_proposed"]["identity_state"] != "requires_review"
+                or tooth["model_proposed"]["fdi_candidate"] not in (46, 47, 48)
+                for tooth in target_teeth
+            ) or {tooth["model_proposed"]["fdi_candidate"] for tooth in target_teeth if tooth} != {
+                46,
+                47,
+                48,
+            }:
+                raise ReviewError(
+                    "invalid_confirmation_targets",
+                    409,
+                    "The current 46–48 proposals changed. Refresh the numbering and try again.",
+                )
+            target_ids = set(confirm_ids)
+            if any(
+                tooth["fdi"] in (46, 47, 48) and tooth["tooth_instance_id"] not in target_ids
+                for tooth in teeth
+            ):
+                raise ReviewError(
+                    "invalid_confirmation_targets",
+                    409,
+                    "A proposed 46–48 number is already assigned to another tooth.",
+                )
+            if any(tooth["sequence_index"] is None for tooth in target_teeth):
+                raise ReviewError(
+                    "invalid_confirmation_targets",
+                    409,
+                    "The 46–48 proposals do not follow the current lower-arch sequence.",
+                )
+            sequence_order = sorted(target_teeth, key=lambda tooth: tooth["sequence_index"])
+            if any(
+                arch_ordinal(before["model_proposed"]["fdi_candidate"], "lower")
+                >= arch_ordinal(after["model_proposed"]["fdi_candidate"], "lower")
+                for before, after in zip(sequence_order, sequence_order[1:])
+            ):
+                raise ReviewError(
+                    "invalid_confirmation_targets",
+                    409,
+                    "The 46–48 proposals do not follow the current lower-arch sequence.",
+                )
+        else:
+            target_teeth = []
         absent = dict(record.get("absent_fdi") or {})
         numbers = {int(value) for value in absent.get(arch, []) if isinstance(value, int)}
         if action == "set":
@@ -742,10 +885,46 @@ def set_absent_fdi(
             "fdi": int(fdi),
             "author": "doctor",
         })
+        history = {key: list(value) for key, value in (record.get("history") or {}).items()}
+        for tooth in target_teeth:
+            tooth_id = tooth["tooth_instance_id"]
+            previous = decisions.get(tooth_id)
+            history[tooth_id] = [*history.get(tooth_id, []), previous][-HISTORY_LIMIT:]
+            candidate = tooth["model_proposed"]["fdi_candidate"]
+            decisions[tooth_id] = {
+                "tooth_instance_id": tooth_id,
+                "arch": "lower",
+                "decision": "doctor_confirmed",
+                "fdi": candidate,
+                "model_proposed": tooth["model_proposed"],
+                "decided_at": now,
+                "author": "doctor",
+                "provenance": {
+                    "source": "verify_teeth_review",
+                    "method": METHOD,
+                    "method_version": METHOD_VERSION,
+                    "bound_identity_artifact_sha256": contexts["lower"]["binding"][
+                        "identity_artifact_sha256"
+                    ],
+                    "confirmation_context": {"absent_fdi": 35},
+                },
+            }
+            events.append({
+                "at": now,
+                "action": "set",
+                "tooth_instance_id": tooth_id,
+                "decision": "doctor_confirmed",
+                "fdi": candidate,
+                "previous": previous,
+                "confirmation_context": {"arch": "lower", "absent_fdi": 35},
+                "author": "doctor",
+            })
         if record.get("acceptance") is not None:
             events.append({"at": now, "action": "acceptance_revoked", "author": "doctor"})
         record.update({
             "absent_fdi": absent,
+            "decisions": decisions,
+            "history": history,
             "events": events,
             "acceptance": None,
             "updated_at": now,
@@ -828,15 +1007,32 @@ def automatic_draft_state(case_id: str, contexts: dict[str, dict[str, Any]]) -> 
     }
     if not available:
         raise ReviewError("screen2_not_ready", 409, "Completed identity artifacts are unavailable.")
+    from app.confirmed_absence import current as current_confirmed_absence
+
     teeth = effective_teeth(dict(available), {})
     bindings = _bindings(dict(available))
-    digest = review_sha256(bindings, teeth, {}, _crown_bindings(dict(available)))
+    absent_fdi = current_confirmed_absence(case_id, available)
+    teeth = _with_confirmed_empty_positions(teeth, absent_fdi)
+    from app.confirmed_dentition import apply as apply_confirmed_dentition, current as current_dentition
+
+    dentition = current_dentition(case_id, available)
+    teeth = apply_confirmed_dentition(teeth, dentition)
+    absence_findings = _absence_consistency_findings(teeth, absent_fdi)
+    size_findings = [
+        finding for context in available.values()
+        for finding in context.get("segmentation_size_findings") or []
+        if finding.get("tooth_ref") != (dentition.get(finding.get("arch")) or {}).get("excluded_tooth_ref")
+    ]
+    digest = review_sha256(bindings, teeth, absent_fdi, _crown_bindings(dict(available)))
     return {
         "schema": SCHEMA,
         "case_id": case_id,
         "review_sha256": digest,
         "acceptance": None,
         "teeth": teeth,
+        "absent_fdi": absent_fdi,
+        "excluded_tooth_refs": {arch: entry["excluded_tooth_ref"] for arch, entry in dentition.items()},
+        "review_required": [*absence_findings, *size_findings],
         "summary": _summary(teeth),
         "bindings": bindings,
         "clinical_validation": "NOT_ESTABLISHED",
@@ -858,5 +1054,6 @@ def accepted_state(case_id: str, contexts: dict[str, dict[str, Any]]) -> dict[st
         "teeth": view["teeth"],
         "summary": view["summary"],
         "bindings": view["bindings"],
+        "absent_fdi": view["absent_fdi"],
         "clinical_validation": "NOT_ESTABLISHED",
     }

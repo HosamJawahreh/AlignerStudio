@@ -27,6 +27,7 @@ export interface VerifyReviewApi {
     arch: "upper" | "lower",
     fdi: number,
     action: "set" | "clear",
+    confirmToothInstanceIds?: string[],
   ) => Promise<VerifyReview>;
   acceptVerifyReview(caseId: string, reviewSha256: string): Promise<VerifyReview>;
   getAcceptedVerifyReview(caseId: string): Promise<VerifyAcceptedState>;
@@ -47,7 +48,12 @@ export interface VerifyReviewController {
   saving: boolean;
   error: string | null;
   decide(toothInstanceId: string, decision: VerifyDecisionAction, fdi?: number | null): Promise<boolean>;
-  setMissingFdi(arch: "upper" | "lower", fdi: number, action: "set" | "clear"): Promise<boolean>;
+  setMissingFdi(
+    arch: "upper" | "lower",
+    fdi: number,
+    action: "set" | "clear",
+    confirmToothInstanceIds?: string[],
+  ): Promise<boolean>;
   accept(): Promise<boolean>;
   /** Re-reads the accepted state from the server for the Screen 3 handoff. */
   acceptedState(): Promise<VerifyAcceptedState | null>;
@@ -141,9 +147,14 @@ export function useVerifyReview({ api, caseId, active, handoff }: UseVerifyRevie
   );
 
   const setMissingFdi = useCallback(
-    (arch: "upper" | "lower", fdi: number, action: "set" | "clear") =>
+    (
+      arch: "upper" | "lower",
+      fdi: number,
+      action: "set" | "clear",
+      confirmToothInstanceIds?: string[],
+    ) =>
       caseId && api.setVerifyMissingFdi
-        ? run(() => api.setVerifyMissingFdi!(caseId, arch, fdi, action))
+        ? run(() => api.setVerifyMissingFdi!(caseId, arch, fdi, action, confirmToothInstanceIds))
         : Promise.resolve(false),
     [api, caseId, run],
   );

@@ -11,6 +11,7 @@ import {
   acceleratedRaycast,
   computeBoundsTree,
   disposeBoundsTree,
+  MeshBVH,
 } from "three-mesh-bvh";
 
 export interface PickingHit {
@@ -28,12 +29,73 @@ export interface PickerOptions {
 }
 
 let bvhAccelerated = false;
+let bvhWorker: Worker | null = null;
+let bvhJob = 0;
+let bvhActive = false;
+const bvhQueue: BoundsTreeGeometry[] = [];
+const bvhPending = new WeakSet<BoundsTreeGeometry>();
+const bvhTasks = new Map<number, BoundsTreeGeometry>();
 
 type BoundsTreeGeometry = THREE.BufferGeometry & {
   computeBoundsTree?: typeof computeBoundsTree;
   disposeBoundsTree?: typeof disposeBoundsTree;
   boundsTree?: unknown;
 };
+
+function pumpBvh(): void {
+  if (!bvhWorker || bvhActive) return;
+  const geometry = bvhQueue.shift();
+  if (!geometry) return;
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  if (!position || !index || geometry.boundsTree) {
+    bvhPending.delete(geometry);
+    pumpBvh();
+    return;
+  }
+  const positions = Float32Array.from(position.array);
+  const indices = Uint32Array.from(index.array);
+  const id = ++bvhJob;
+  bvhTasks.set(id, geometry);
+  bvhActive = true;
+  bvhWorker.postMessage({ id, positions, index: indices }, [positions.buffer, indices.buffer]);
+}
+
+function startBvhWorker(): boolean {
+  if (bvhWorker) return true;
+  if (typeof Worker === "undefined") return false;
+  try {
+    bvhWorker = new Worker(new URL("./bvh.worker.ts", import.meta.url), { type: "module" });
+    bvhWorker.onmessage = (event: MessageEvent<{ id: number; serialized?: ReturnType<typeof MeshBVH.serialize> }>) => {
+      const { id, serialized } = event.data;
+      const geometry = bvhTasks.get(id);
+      bvhTasks.delete(id);
+      bvhActive = false;
+      if (geometry) {
+        const stillPending = bvhPending.has(geometry);
+        bvhPending.delete(geometry);
+        if (stillPending && serialized && geometry.getAttribute("position") && geometry.getIndex()) {
+          try {
+            geometry.boundsTree = MeshBVH.deserialize(serialized, geometry, { setIndex: false });
+          } catch { /* Native raycasting is available until another session is loaded. */ }
+        }
+      }
+      pumpBvh();
+    };
+    bvhWorker.onerror = () => {
+      bvhWorker?.terminate();
+      bvhWorker = null;
+      bvhActive = false;
+      for (const geometry of bvhQueue) bvhPending.delete(geometry);
+      for (const geometry of bvhTasks.values()) bvhPending.delete(geometry);
+      bvhQueue.length = 0;
+      bvhTasks.clear();
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Enable three-mesh-bvh acceleration for Mesh raycasting. */
 export function enableBvhAcceleration(): boolean {
@@ -137,14 +199,18 @@ export function pickToothFromPointer(
 export function prepareMeshForPicking(mesh: THREE.Mesh): void {
   if (!bvhAccelerated) return;
   const geometry = mesh.geometry as BoundsTreeGeometry;
-  if (geometry && typeof geometry.computeBoundsTree === "function") {
-    geometry.computeBoundsTree();
-  }
+  if (!geometry || geometry.boundsTree || bvhPending.has(geometry) || !startBvhWorker()) return;
+  bvhPending.add(geometry);
+  bvhQueue.push(geometry);
+  pumpBvh();
 }
 
 /** Dispose BVH tree on a mesh geometry when present. */
 export function disposeMeshBoundsTree(mesh: THREE.Mesh): void {
   const geometry = mesh.geometry as BoundsTreeGeometry;
+  bvhPending.delete(geometry);
+  const queued = bvhQueue.indexOf(geometry);
+  if (queued >= 0) bvhQueue.splice(queued, 1);
   if (geometry?.boundsTree && typeof geometry.disposeBoundsTree === "function") {
     geometry.disposeBoundsTree();
   }

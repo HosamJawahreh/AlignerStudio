@@ -233,6 +233,8 @@ interface ConfirmDialogProps {
   message: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  busy?: boolean;
+  errorMessage?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -244,6 +246,8 @@ export function ConfirmDialog({
   message,
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
+  busy = false,
+  errorMessage = null,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps): JSX.Element | null {
@@ -253,12 +257,13 @@ export function ConfirmDialog({
       <div className="as-dialog" role="dialog" aria-modal="true" aria-labelledby="as-dialog-title">
         <h2 id="as-dialog-title">{title}</h2>
         <p>{message}</p>
+        {errorMessage ? <p role="alert">{errorMessage}</p> : null}
         <div className="as-dialog-actions">
-          <Button variant="ghost" onClick={onCancel}>
+          <Button variant="ghost" onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </Button>
-          <Button variant="primary" onClick={onConfirm}>
-            {confirmLabel}
+          <Button variant="primary" onClick={onConfirm} disabled={busy}>
+            {busy ? "Saving…" : confirmLabel}
           </Button>
         </div>
       </div>

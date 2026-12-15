@@ -9,15 +9,15 @@
  * `Screen3Viewport` maps onto `PoseScene.setStage` (matrices only). Nothing here talks to
  * the API: once the staging document is loaded, playback is entirely local. Stage ids are
  * the server's deterministic `stage_id`s (data attributes only, never shown). Playback
- * speed and looping are viewing preferences; clinical timing stays a pending decision.
+ * speed and looping are viewing preferences; stage-window edits remain explicit plan edits.
  *
  * A selected tooth is drawn onto the strip: a band over the stages in which it moves and
- * its own window, filled up to the current stage, inside its arch lane. While Staging is
- * open, Advanced staging docks the tooth-by-stage table above the strip on the same axis.
+ * its own window, filled up to the current stage, inside its arch lane. The staging-layer
+ * table docks above the strip on the same axis and is available regardless of the open tool.
  *
  * The legacy `components/StageTimeline.tsx` is not wrapped: it renders IPR, contact and
  * legacy smart-staging summaries from `ReviewStage` meshes that a pose-only staging does
- * not have, and Screen 3 must not show IPR or timing UI yet.
+ * not have. Screen 3's separate per-tooth stage-window editor is backed by the planning API.
  */
 
 import {
@@ -69,7 +69,7 @@ export interface Screen3TimelineProps {
   /** Target outline over the current stage (presentation only). */
   ghosts?: boolean;
   onGhosts?: (visible: boolean) => void;
-  /** Advanced staging table docked above the strip (shown while Staging is open). */
+  /** Show the staging-layer table docked above the strip. */
   advanced?: boolean;
   onAdvanced?: (open: boolean) => void;
   onEditTooth?: (toothRef: ToothRef) => void;
@@ -300,7 +300,7 @@ export function Screen3Timeline({
     [overview.teeth, views],
   );
   const scale = useMemo(() => stageScale(last), [last]);
-  const showAdvanced = advanced && focus === "staging" && count >= 2 && Boolean(onAdvanced);
+  const showAdvanced = advanced && count >= 2 && Boolean(onAdvanced);
 
   // The advanced table shares the rail's stage axis: measure where stage 0 and the target sit.
   useLayoutEffect(() => {
@@ -763,15 +763,14 @@ export function Screen3Timeline({
         </button>
       </div>
       <div className="s3-timeline-options" role="group" aria-label="Playback options">
-        {onAdvanced && focus === "staging" ? (
+        {onAdvanced && count >= 2 ? (
           <button
             type="button"
             className={`s3-option ${showAdvanced ? "is-on" : ""}`}
-            disabled={single}
             onClick={() => onAdvanced(!advanced)}
             aria-pressed={showAdvanced}
-            aria-label="Advanced staging"
-            title="Advanced staging: every moving tooth on the stage axis"
+            aria-label="Staging layers"
+            title="Show or hide per-tooth staging layers"
             data-testid="screen3-timeline-advanced"
           >
             <Icon name="rows" />

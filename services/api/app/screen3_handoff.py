@@ -110,6 +110,7 @@ class HandoffInputs:
     bindings: Mapping[str, Mapping[str, str]]
     teeth: tuple[Mapping[str, Any], ...]
     sources: Mapping[str, ArchSources]
+    absent_fdi: Mapping[str, list[int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -250,6 +251,10 @@ def _arch_teeth(
         if fixture:
             if status != FIXTURE_STATUS or fdi is not None:
                 raise HandoffError("unexpected_tooth_status", tooth_ref=ref, status=status)
+        elif status == "excluded_fragment":
+            if fdi is not None or not automatic_draft:
+                raise HandoffError("identity_mismatch", detail="invalid excluded fragment", tooth_ref=ref)
+            excluded.append(ref)
         elif status == MISSING_STATUS:
             if fdi is not None:
                 raise HandoffError(
@@ -454,7 +459,9 @@ def build_handoff(
             scan_centroid=_scan_centroid(Path(sources.upload_path)),
         )
         if inputs.acceptance_kind == SCREEN2_AUTOMATIC_DRAFT:
-            fallback_frame, fallback_frames = _planning_fallback(arch, arch_crowns, sequence)
+            planned_crowns = {ref: crown for ref, crown in arch_crowns.items() if ref not in excluded}
+            planned_sequence = [ref for ref in sequence if ref not in excluded]
+            fallback_frame, fallback_frames = _planning_fallback(arch, planned_crowns, planned_sequence)
             arch_frames[arch] = fallback_frame
             tooth_frames.update(fallback_frames)
         else:
@@ -541,6 +548,7 @@ def build_handoff(
         "planning_ready": inputs.acceptance_kind == SCREEN2_AUTOMATIC_DRAFT,
         "missing_candidates": missing_candidates,
         "identity_review_warnings": identity_review_warnings,
+        "confirmed_absent_fdi": {arch: sorted(set(numbers)) for arch, numbers in inputs.absent_fdi.items()},
         "geometry_warning": {
             "full_arch_reconstruction": "review_required",
             "planning_geometry": "segmentation_crown_geometry",
@@ -608,6 +616,7 @@ def inputs_from_accepted_state(
         bindings=dict(accepted.get("bindings") or {}),
         teeth=teeth,
         sources=sources,
+        absent_fdi=dict(accepted.get("absent_fdi") or {}),
     )
 
 
@@ -640,6 +649,7 @@ def inputs_from_automatic_review(
         bindings=dict(review.get("bindings") or {}),
         teeth=teeth,
         sources=sources,
+        absent_fdi=dict(review.get("absent_fdi") or {}),
     )
 
 

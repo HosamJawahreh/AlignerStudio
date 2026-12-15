@@ -441,6 +441,36 @@
   inset: 0;
 }
 
+.s3-tooth-number-toggle {
+  position: absolute;
+  left: 14px;
+  bottom: 52px;
+  z-index: 6;
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid rgba(210, 198, 176, 0.18);
+  border-radius: 5px;
+  background: rgba(12, 16, 22, 0.9);
+  color: rgba(230, 224, 210, 0.88);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.s3-tooth-number-toggle[aria-pressed="true"] {
+  border-color: rgba(196, 168, 110, 0.5);
+  background: rgba(196, 168, 110, 0.18);
+  color: var(--as-accent-gold, #c4a86e);
+}
+
+.s3-tooth-number-toggle:hover {
+  border-color: rgba(196, 168, 110, 0.5);
+  color: var(--as-accent-gold, #c4a86e);
+}
+
 .s3-viewport canvas {
   display: block;
   width: 100%;

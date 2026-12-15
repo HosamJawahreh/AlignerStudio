@@ -67,6 +67,7 @@ export interface SegmentWorkspaceProps {
   } | null;
   autoSegStatus?: string | null;
   autoSegDetails?: readonly string[];
+  segmentationReviewAlerts?: readonly string[];
   gingivaSurface?: {
     mode: GingivaDesignMode;
     summary: string | null;
@@ -142,6 +143,7 @@ export function SegmentWorkspace({
   segmentation = null,
   autoSegStatus = null,
   autoSegDetails,
+  segmentationReviewAlerts = [],
   gingivaSurface = null,
   technicalMode = false,
   reconstruction = null,
@@ -167,10 +169,12 @@ export function SegmentWorkspace({
   const reconView = substep === "reconstruction" ? (reconstruction?.view ?? null) : null;
   const reconBusy = Boolean(reconView?.busy);
   const reconBlocksNext = substep === "reconstruction" && !reconView?.canContinue;
-  const planView = substep === "verify" ? (planPreparation?.view ?? null) : null;
+  const planView = planPreparation?.view ?? null;
   const planBusy = Boolean(planView?.visible && !planView.failed);
   const activeAutomatedJourney =
-    automatedJourney && automatedJourney.activeStepId !== "verify" ? automatedJourney : null;
+    !planBusy && automatedJourney && automatedJourney.activeStepId !== "verify"
+      ? automatedJourney
+      : null;
   const transportBusy = Boolean(busy && processingMessage);
   const showBusyLoader =
     transportBusy &&
@@ -276,14 +280,14 @@ export function SegmentWorkspace({
           {!activeAutomatedJourney && prepView ? (
             <AutoScanPreparationOverlay view={prepView} onRetry={scanPreparation?.onRetry} />
           ) : null}
-          {segView && !activeAutomatedJourney ? (
+          {segView && !activeAutomatedJourney && !planBusy ? (
             <CadOperationLoader
               view={segView}
               testIdPrefix="seg-run"
               onRetry={segmentation?.onRetry}
             />
           ) : null}
-          {reconView && !activeAutomatedJourney ? (
+          {reconView && !activeAutomatedJourney && !planBusy ? (
             <CadOperationLoader
               view={reconView}
               testIdPrefix="recon-run"
@@ -303,6 +307,11 @@ export function SegmentWorkspace({
                 testIdPrefix="segment-busy"
                 view={indeterminateLoader(processingMessage ?? "Please wait", "Working")}
               />
+            </div>
+          ) : null}
+          {substep === "auto-segmentation" && segmentationReviewAlerts.length > 0 ? (
+            <div className="cad-segmentation-review-alerts" role="alert" data-testid="segmentation-review-alerts">
+              {segmentationReviewAlerts.map((message) => <p key={message}>{message}</p>)}
             </div>
           ) : null}
           {extrudePanel && substep === "edit-scans" ? (

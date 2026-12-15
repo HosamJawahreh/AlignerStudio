@@ -72,6 +72,9 @@ export interface Screen3ViewportProps {
   onViewChange?: (preset: ViewPreset) => void;
   /** Visible tooth label (FDI number) by `tooth_ref`, for hover. */
   labels?: ReadonlyMap<ToothRef, string>;
+  /** Show persistent on-tooth FDI badges, when the caller provides a toggle. */
+  showToothNumbers?: boolean;
+  onToggleToothNumbers?: () => void;
   /** Larger model framing for the isolated demo. Clinical Screen 3 leaves this unset. */
   fitFill?: number;
   /** Demo gingiva. Clinical Screen 3 leaves this unset and keeps the verify material. */
@@ -86,7 +89,7 @@ export interface Screen3ViewportProps {
   gizmoSize?: number;
   /** Demo-only stage glide, in milliseconds. Clinical Screen 3 leaves this unset. */
   stageGlideMs?: number;
-  /** Build tooth pick trees after the first frame. Clinical Screen 3 leaves this unset. */
+  /** Build tooth pick trees after the first frame so the treatment plan appears sooner. */
   deferBvh?: boolean;
   createRenderer?: (canvas: HTMLCanvasElement) => ViewportRenderer;
   createGizmoControls?: (camera: THREE.Camera, domElement: HTMLElement) => TransformControls;
@@ -99,6 +102,7 @@ export interface Screen3ViewportProps {
 const CLICK_SLOP_PX = 4;
 const GIZMO_SIZE = 0.72;
 const NO_FINDINGS: ReadonlyMap<ToothRef, FindingTint> = new Map();
+const NO_LABELS: ReadonlyMap<ToothRef, string> = new Map();
 
 /** View-cube elements with a validated doctor view, as Screen 3 presets. */
 const CUBE_PRESETS: Record<DoctorViewId, ViewPreset> = {
@@ -147,6 +151,8 @@ export function Screen3Viewport({
   viewRequest = null,
   onViewChange,
   labels,
+  showToothNumbers = false,
+  onToggleToothNumbers,
   fitFill,
   gingivaPresentation,
   fitVisibleOnly = false,
@@ -580,6 +586,10 @@ export function Screen3Viewport({
   }, [plan, geometry]);
 
   useEffect(() => {
+    sceneRef.current?.setToothLabels(labels ?? NO_LABELS, showToothNumbers);
+  }, [labels, showToothNumbers, plan, geometry]);
+
+  useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
     // The scan stores the occlusal plane in XY. A pitch-plus-yaw Euler leaves Front
@@ -738,6 +748,19 @@ export function Screen3Viewport({
           </span>
         ) : null}
       </div>
+      {onToggleToothNumbers ? (
+        <button
+          type="button"
+          className="s3-tooth-number-toggle"
+          data-testid="screen3-fdi-label-toggle"
+          aria-label={showToothNumbers ? "Hide FDI labels on teeth" : "Show FDI labels on teeth"}
+          aria-pressed={showToothNumbers}
+          title={showToothNumbers ? "Hide FDI labels on teeth" : "Show FDI labels on teeth"}
+          onClick={onToggleToothNumbers}
+        >
+          FDI labels
+        </button>
+      ) : null}
       <button
         type="button"
         className="cad-view-home-btn"

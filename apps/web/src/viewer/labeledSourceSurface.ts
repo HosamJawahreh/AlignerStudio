@@ -48,6 +48,25 @@ export interface LabeledSourceArch {
   geometryDelta?: number;
 }
 
+/** Hide a doctor-reviewed excess segment in the derived view without changing source labels. */
+export function maskReviewedSourceInstances(
+  arches: readonly LabeledSourceArch[] | null | undefined,
+  excludedIds: Partial<Record<"upper" | "lower", number>>,
+): readonly LabeledSourceArch[] | null {
+  if (!arches) return null;
+  if (excludedIds.upper === undefined && excludedIds.lower === undefined) return arches;
+  return arches.map((arch) => {
+    const excluded = excludedIds[arch.arch];
+    if (excluded === undefined || arch.faceLabels?.length !== arch.faces.length) return arch;
+    return {
+      ...arch,
+      visibleFaceMask: arch.faces.map((_, index) =>
+        arch.visibleFaceMask?.[index] !== false && arch.faceLabels?.[index] !== excluded,
+      ),
+    };
+  });
+}
+
 export interface ObservedGingivaSurface {
   /** Detached presentation buffers; never aliases source scan arrays. */
   positions: Float32Array;
@@ -472,6 +491,7 @@ export function buildLabeledSourceColors(
   const hoveredInstanceId = options?.hoveredInstanceId ?? null;
   const colors = new Float32Array(labels.length * 3);
   const tmp = new THREE.Color();
+  const enamelTints = new Map<number, THREE.Color>();
   for (let i = 0; i < labels.length; i += 1) {
     const lab = labels[i] ?? -1;
     let color: THREE.Color;
@@ -489,7 +509,12 @@ export function buildLabeledSourceColors(
       tmp.copy(ENAMEL).lerp(ENAMEL_SELECTED, 0.35);
       color = tmp;
     } else {
-      color = enamelTintForInstance(lab);
+      let tint = enamelTints.get(lab);
+      if (!tint) {
+        tint = enamelTintForInstance(lab);
+        enamelTints.set(lab, tint);
+      }
+      color = tint;
     }
     if (mode === "boundary_aa" || mode === "boundary_field") {
       const b = boundaryField?.[i] ?? 0;

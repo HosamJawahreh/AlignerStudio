@@ -15,6 +15,7 @@ import type { PipelineDiagnostic } from "../api/client";
 import { useState } from "react";
 import { archFdiPositions } from "./verifyReview";
 import type { ReconArch } from "./autoReconstruction";
+import { ConfirmDialog } from "../design-system";
 
 export interface ToothNumberingPanelProps {
   review: VerifyReview | null;
@@ -26,7 +27,13 @@ export interface ToothNumberingPanelProps {
   /** Hide number grids/details in presentation modes that do not need doctor numbering UI. */
   showDetails?: boolean;
   absentFdi?: Partial<Record<ReconArch, number[]>>;
-  onSetMissingFdi?: (arch: ReconArch, fdi: number, action: "set" | "clear") => void;
+  onSetMissingFdi?: (
+    arch: ReconArch,
+    fdi: number,
+    action: "set" | "clear",
+    confirmToothInstanceIds?: string[],
+  ) => Promise<boolean> | void;
+  confirmationError?: string | null;
   onSelect?: (toothInstanceId: string) => void;
   onInspect?: (toothInstanceId: string) => void;
   onAccept?: () => void;
@@ -55,6 +62,7 @@ export function ToothNumberingPanel({
   showDetails = true,
   absentFdi,
   onSetMissingFdi,
+  confirmationError = null,
   onSelect,
   onAccept,
 }: ToothNumberingPanelProps): JSX.Element {
@@ -63,7 +71,61 @@ export function ToothNumberingPanel({
   const arches = review && review.state !== "unavailable" ? archNumbering(review) : [];
   const time = review && accepted ? acceptedAt(review) : null;
   const missingTeeth = review?.teeth.filter((tooth) => tooth.status === "missing") ?? [];
+  const countConflicts = review?.checks?.find(
+    (check) => check.id === "confirmed_absence_consistency",
+  )?.review_required?.filter(
+    (finding) => finding.code === "tooth_count_exceeds_available_fdi_positions",
+  ) ?? [];
   const [missingPosition, setMissingPosition] = useState<Partial<Record<ReconArch, number>>>({});
+  const [missing35Dismissed, setMissing35Dismissed] = useState(false);
+  const [manualMissing35Prompt, setManualMissing35Prompt] = useState(false);
+  const [confirmingMissing35, setConfirmingMissing35] = useState(false);
+  const [missing35Error, setMissing35Error] = useState<string | null>(null);
+  const missing35Proposals = (review?.teeth ?? []).filter(
+    (tooth) =>
+      tooth.arch === "lower" &&
+      tooth.status === "requires_review" &&
+      tooth.model_proposed.identity_state === "requires_review" &&
+      tooth.proposed_fdi !== null &&
+      [46, 47, 48].includes(tooth.proposed_fdi),
+  );
+  const canConfirmPosteriorProposals =
+    new Set(missing35Proposals.map((tooth) => tooth.proposed_fdi)).size === 3 &&
+    missing35Proposals.length === 3;
+  const missing35PromptOpen =
+    showDetails &&
+    Boolean(onSetMissingFdi) &&
+    !missing35Dismissed &&
+    !(absentFdi?.lower ?? []).includes(35) &&
+    review !== null &&
+    ((review.state === "open" && suggestedMissingPositions(review, "lower").includes(35)) ||
+      manualMissing35Prompt);
+
+  const confirmMissing35 = async () => {
+    if (!onSetMissingFdi || confirmingMissing35) return;
+    setConfirmingMissing35(true);
+    setMissing35Error(null);
+    try {
+      const saved = await onSetMissingFdi(
+        "lower",
+        35,
+        "set",
+        canConfirmPosteriorProposals
+          ? missing35Proposals.map((tooth) => tooth.tooth_instance_id)
+          : undefined,
+      );
+      if (saved === false) {
+        setMissing35Error("The confirmation was not saved. Review the error and try again.");
+      } else {
+        setMissing35Dismissed(true);
+        setManualMissing35Prompt(false);
+      }
+    } catch {
+      setMissing35Error("The confirmation could not be saved. Check the connection and try again.");
+    } finally {
+      setConfirmingMissing35(false);
+    }
+  };
   return (
     <div
       className={`cad-tooth-numbering${accepted ? " is-accepted" : ""}`}
@@ -112,6 +174,7 @@ export function ToothNumberingPanel({
         <div className="cad-tooth-numbering-missing-control" data-testid="missing-fdi-control">
           {review ? (['upper', 'lower'] as const).flatMap((arch) =>
             suggestedMissingPositions(review, arch)
+              .filter((fdi) => !(arch === "lower" && fdi === 35))
               .filter((fdi) => !(absentFdi?.[arch] ?? []).includes(fdi))
               .map((fdi) => (
                 <div key={`${arch}-${fdi}`} className="cad-tooth-numbering-gap" data-testid={`possible-missing-${fdi}`}>
@@ -123,7 +186,7 @@ export function ToothNumberingPanel({
               )),
           ) : null}
           {review && (['upper', 'lower'] as const).some((arch) => suggestedMissingPositions(review, arch).length > 0) ? (
-            <small className="cad-tooth-numbering-gap-note">A numbering gap is a prompt for review, not an automatic diagnosis. Confirming it does not renumber neighboring teeth.</small>
+            <small className="cad-tooth-numbering-gap-note">A numbering gap is a prompt for the doctor, not an automatic diagnosis. The FDI 35 prompt confirms 46–48 only when all three current proposals are available.</small>
           ) : null}
           {(["upper", "lower"] as const).map((arch) => {
             const absent = new Set(absentFdi?.[arch] ?? []);
@@ -156,7 +219,14 @@ export function ToothNumberingPanel({
                 {selected !== undefined ? (
                   <button
                     type="button"
-                    onClick={() => onSetMissingFdi(arch, selected, absent.has(selected) ? "clear" : "set")}
+                    onClick={() => {
+                      if (arch === "lower" && selected === 35 && !absent.has(selected)) {
+                        setMissing35Dismissed(false);
+                        setManualMissing35Prompt(true);
+                      } else {
+                        onSetMissingFdi(arch, selected, absent.has(selected) ? "clear" : "set");
+                      }
+                    }}
                   >
                     {absent.has(selected) ? "Clear missing" : "Mark missing"}
                   </button>
@@ -166,11 +236,31 @@ export function ToothNumberingPanel({
           })}
         </div>
       ) : null}
+      <ConfirmDialog
+        open={missing35PromptOpen}
+        title="Confirm lower FDI 35"
+        message={
+          canConfirmPosteriorProposals
+            ? "Is FDI 35 missing from the lower arch? Yes records 35 as missing and confirms the current proposed labels 46, 47, and 48. No leaves the review unchanged."
+            : "Is FDI 35 missing from the lower arch? Yes records 35 as missing. The current review does not contain all three proposed labels 46, 47, and 48, so those identities will remain unresolved."
+        }
+        confirmLabel="Yes"
+        cancelLabel="No"
+        busy={confirmingMissing35 || busy}
+        errorMessage={confirmationError ?? missing35Error}
+        onConfirm={() => void confirmMissing35()}
+        onCancel={() => setMissing35Dismissed(true)}
+      />
       {showDetails && missingTeeth.length > 0 ? (
         <p className="cad-tooth-numbering-missing" data-testid="tooth-numbering-missing">
           Missing teeth marked by doctor: {missingTeeth.length}
         </p>
       ) : null}
+      {showDetails && countConflicts.map((finding) => (
+        <p key={String(finding.arch)} className="cad-tooth-numbering-note is-blocked" role="alert">
+          {`${finding.arch === "lower" ? "Lower" : "Upper"} arch needs segmentation review: ${finding.segmented_instances} tooth segments for ${finding.available_positions} available FDI positions after confirmed absences. Check for an extra segment or an identity error.`}
+        </p>
+      ))}
       {showDetails ? <p
         className={`cad-tooth-numbering-note${accepted ? " is-accepted" : blocker ? " is-blocked" : ""}`}
         data-testid="tooth-numbering-note"

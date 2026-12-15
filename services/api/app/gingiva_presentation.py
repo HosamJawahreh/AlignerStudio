@@ -281,6 +281,7 @@ def presentation_for_base(
         "gates_all_pass": True,
         "context": result["context"],
         "metrics": result["metrics"],
+        "orientation_frozen_vertices": result["orientation_frozen_vertices"],
         "moved_count": int(len(indices)),
         "moved_indices_b64": _b64(indices, "<u4"),
         "positions_b64": _b64(positions, "<f4"),

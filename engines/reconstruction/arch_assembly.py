@@ -352,9 +352,51 @@ def _repair(v, f, parents, regions, normal, top, depth):
                 candidate[free] += sign * weights[:, None] * direction
                 trial = _collisions(candidate, f)
                 score = (int(np.any(crown[trial], axis=1).sum()), len(trial))
-                if score < best:
+                if score[0] <= best[0] and score[1] <= best[1] and score != best:
                     v, hits, best = candidate, trial, score
-            history.append(dict(stage="skirt_clearance", remaining=len(hits)))
+            history.append(dict(stage="skirt_clearance", remaining=len(hits),
+                                crown_pairs=int(np.any(crown[hits], axis=1).sum())))
+    if len(hits):
+        protected_vertices = np.unique(f[crown])
+        floor_vertices = np.unique(f[regions == BASE_FLOOR])
+        fixed = np.zeros(len(v), dtype=bool)
+        fixed[protected_vertices] = True
+        fixed[floor_vertices] = True
+        start = v.copy()
+        for attempt in range(4):
+            movable = np.zeros(len(v), dtype=bool)
+            movable[np.unique(f[hits].reshape(-1))] = True
+            movable[fixed] = False
+            if not movable.any():
+                break
+            old_crown = int(np.any(crown[hits], axis=1).sum())
+            mesh = to_mesh(v, f)
+            settings = mr.MeshRelaxParams()
+            settings.region = mn.vertBitSetFromBools(movable)
+            settings.iterations = 8
+            settings.force = 0.45
+            settings.limitNearInitial = True
+            settings.maxInitialDist = 0.35
+            mr.relax(mesh, settings)
+            candidate = mn.getNumpyVerts(mesh).astype(float)
+            delta = candidate - start
+            length = np.linalg.norm(delta, axis=1)
+            over = length > 0.5
+            candidate[over] = start[over] + delta[over] * (0.5 / length[over])[:, None]
+            candidate[fixed] = start[fixed]
+            trial = _collisions(candidate, f)
+            new_crown = int(np.any(crown[trial], axis=1).sum())
+            if new_crown > old_crown or len(trial) > len(hits) or (
+                new_crown == old_crown and len(trial) == len(hits)
+            ):
+                history.append(dict(stage="soft_tissue_relax_rejected", attempt=attempt + 1,
+                                    remaining=len(trial), crown_pairs=new_crown))
+                break
+            v, hits = candidate, trial
+            history.append(dict(stage="soft_tissue_relax", attempt=attempt + 1,
+                                remaining=len(hits), crown_pairs=new_crown))
+            if not len(hits):
+                break
     if len(hits):
         mesh = to_mesh(v, f)
         settings = mr.SelfIntersections.Settings()
@@ -380,12 +422,10 @@ def _repair(v, f, parents, regions, normal, top, depth):
         original = {oriented(face): i for i, face in enumerate(f)}
         mapped = np.array([original.get(oriented(face), -1) for face in repaired])
         protected = np.unique(f[crown])
-        if (
-            np.all(np.isin(np.flatnonzero(crown), mapped))
-            and np.array_equal(points[protected], v[protected])
-            and len(repaired)
-            and len(np.unique(mapped[mapped >= 0])) == np.sum(mapped >= 0)
-        ):
+        protected_faces_kept = bool(np.all(np.isin(np.flatnonzero(crown), mapped)))
+        protected_points_exact = bool(np.array_equal(points[protected], v[protected]))
+        unique_mapping = bool(len(np.unique(mapped[mapped >= 0])) == np.sum(mapped >= 0))
+        if protected_faces_kept and protected_points_exact and len(repaired) and unique_mapping:
             on_floor = np.min(points[repaired] @ normal, axis=1) >= top + depth - 1e-4
             regions = np.where(
                 mapped >= 0,
@@ -395,7 +435,14 @@ def _repair(v, f, parents, regions, normal, top, depth):
             parents = np.where(mapped >= 0, parents[mapped], -1)
             v, f = points, repaired
         else:
-            history.append(dict(stage="local_repair_rejected_protected_geometry"))
+            history.append(dict(
+                stage="local_repair_rejected_protected_geometry",
+                protected_faces_kept=protected_faces_kept,
+                protected_points_exact=protected_points_exact,
+                unique_mapping=unique_mapping,
+                missing_protected_faces=int(np.count_nonzero(~np.isin(np.flatnonzero(crown), mapped))),
+                changed_protected_vertices=int(np.count_nonzero(np.any(points[protected] != v[protected], axis=1))),
+            ))
     return v, f, parents, regions, dict(initial_pairs=initial, steps=history)
 
 

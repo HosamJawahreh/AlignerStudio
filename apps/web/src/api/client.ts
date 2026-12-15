@@ -783,10 +783,19 @@ export const api = {
     arch: "upper" | "lower",
     fdi: number,
     action: "set" | "clear",
+    confirmToothInstanceIds?: string[],
   ): Promise<VerifyReview> {
     return verifyReviewRequest<VerifyReview>(
       `/cases/${caseId}/verify-review/missing-fdi`,
-      { method: "PUT", body: JSON.stringify({ arch, fdi, action }) },
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          arch,
+          fdi,
+          action,
+          ...(confirmToothInstanceIds ? { confirm_tooth_instance_ids: confirmToothInstanceIds } : {}),
+        }),
+      },
     );
   },
 

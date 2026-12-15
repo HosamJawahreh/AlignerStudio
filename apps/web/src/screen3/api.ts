@@ -141,7 +141,7 @@ export interface Screen3Api {
     manifest: Pick<GeometryManifest, "blob_url" | "blob_sha256">,
   ): Promise<ArrayBuffer>;
   /** Presentation-only gingiva/arch surface of one arch; `null` when unavailable. */
-  getArchContext(arch: Arch): Promise<ArchContextGeometry | null>;
+  getArchContext(arch: Arch, prepare?: boolean): Promise<ArchContextGeometry | null>;
   getFrames(): Promise<FramesDocument>;
   getPlan(versionId?: string): Promise<PlanDocument>;
   getToothPose(toothRef: string, versionId?: string): Promise<ToothPoseDocument>;
@@ -256,8 +256,12 @@ export function createScreen3Api(options: Screen3ApiOptions): Screen3Api {
       if (!response.ok) throw new Screen3ApiError(response.status, await errorDetail(response));
       return response.arrayBuffer();
     },
-    async getArchContext(arch) {
-      const response = await send(`${prefix}/geometry/context/${arch}`, { method: "GET" }, 0);
+    async getArchContext(arch, prepare = false) {
+      const response = await send(
+        `${prefix}/geometry/context/${arch}${prepare ? "?prepare=true" : ""}`,
+        { method: "GET" },
+        0,
+      );
       if (response.status === 404) return null;
       if (!response.ok) throw new Screen3ApiError(response.status, await errorDetail(response));
       return decodeArchContext(arch, await response.arrayBuffer());
